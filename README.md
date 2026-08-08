@@ -93,3 +93,14 @@
 | **PWA 기술** | 웹사이트를 모바일 '홈 화면에 추가'하면 앱 아이콘이 생기고 풀스크린으로 실행 |
 
 ---
+### **6. 단위 테스트 (PHPUnit)**
+
+```bash
+composer install                                  # 개발 의존성 설치 (PHPUnit)
+composer test                                     # 전체 단위 테스트 실행
+php -d pcov.enabled=1 vendor/bin/phpunit --coverage-text   # 커버리지 리포트 (pcov 또는 xdebug 필요)
+```
+
+* 요구 사항: PHP 8.1 이상, `pdo_mysql` 확장(연결 실패 경로 테스트용), 썸네일 테스트용 `gd` 확장(없으면 자동 skip)
+* 테스트는 `config/config.php` 대신 `tests/bootstrap.php` 의 테스트 전용 상수를 사용하므로 운영 DB/시크릿 없이 실행됩니다.
+* `Response` 는 `exit` 로 응답을 종료하므로 `tests/fixtures/response_runner.php` 를 통해 별도 프로세스에서 검증합니다. (이 때문에 커버리지 리포트에는 집계되지 않습니다.)
