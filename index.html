@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1E40AF" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="InsureCloud" />
+  <meta name="description" content="보험설계사를 위한 모바일 최적화 문서 클라우드" />
+  <title>InsureCloud</title>
+
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/assets/icons/icon-192.png" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'><rect width='56' height='56' rx='14' fill='%231E40AF'/><path d='M14 36L21 20L28 32L35 22L42 36' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' fill='none'/><circle cx='42' cy='36' r='3' fill='%2360A5FA'/></svg>" />
+  <link rel="stylesheet" href="/assets/css/app.css?v=20260806" />
+</head>
+<body class="dark-scheme">
+
+<!-- ── 앱 로딩 스크린 ────────────────────────────────── -->
+<div id="app-loader" class="app-loader">
+  <div class="loader-logo">
+    <svg width="56" height="56" viewBox="0 0 56 56" fill="none">
+      <rect width="56" height="56" rx="14" fill="#1E40AF"/>
+      <path d="M14 36L21 20L28 32L35 22L42 36" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="42" cy="36" r="3" fill="#60A5FA"/>
+    </svg>
+    <span>InsureCloud</span>
+  </div>
+  <div class="loader-spinner"></div>
+</div>
+
+<!-- ── PIN 잠금 화면 ─────────────────────────────────── -->
+<div id="pin-lock-screen" class="pin-lock hidden">
+  <div class="pin-lock-content">
+    <div class="pin-lock-logo">
+      <svg width="48" height="48" viewBox="0 0 56 56" fill="none">
+        <rect width="56" height="56" rx="14" fill="#1E40AF"/>
+        <path d="M14 36L21 20L28 32L35 22L42 36" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <h2>InsureCloud</h2>
+    </div>
+    <p class="pin-lock-sub">PIN 번호를 입력해주세요</p>
+    <div class="pin-dots" id="pin-dots">
+      <span></span><span></span><span></span><span></span>
+    </div>
+    <div id="pin-error" class="pin-error hidden">PIN이 올바르지 않습니다.</div>
+    <div class="pin-keypad" id="pin-keypad">
+      <button data-digit="1">1</button>
+      <button data-digit="2">2</button>
+      <button data-digit="3">3</button>
+      <button data-digit="4">4</button>
+      <button data-digit="5">5</button>
+      <button data-digit="6">6</button>
+      <button data-digit="7">7</button>
+      <button data-digit="8">8</button>
+      <button data-digit="9">9</button>
+      <button data-digit="clear" class="pin-clear">지우기</button>
+      <button data-digit="0">0</button>
+      <button data-digit="delete" class="pin-delete">⌫</button>
+    </div>
+    <button id="pin-skip" class="pin-skip">다시 로그인</button>
+  </div>
+</div>
+
+<!-- ── 루트 앱 ───────────────────────────────────────── -->
+<div id="app" class="hidden">
+
+  <!-- 헤더 -->
+  <header class="app-header" id="app-header">
+    <div class="header-left">
+      <button class="btn-icon" id="btn-menu" aria-label="메뉴">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="header-brand" id="page-title">
+        <svg width="24" height="24" viewBox="0 0 56 56" fill="none"><rect width="56" height="56" rx="10" fill="#1E40AF"/><path d="M14 36L21 20L28 32L35 22L42 36" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>InsureCloud</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <button class="btn-icon" id="btn-search" aria-label="검색">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+      </button>
+      <button class="btn-icon" id="btn-theme" aria-label="테마">
+        <svg id="theme-icon-light" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg id="theme-icon-dark" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="app-main" id="app-main">
+
+    <!-- ─ 뷰: 대시보드 ─ -->
+    <section id="view-dashboard" class="view active">
+      <div class="dashboard-scroll">
+        <!-- 스토리지 카드 -->
+        <div class="storage-card" id="storage-card">
+          <div class="storage-info">
+            <div class="storage-texts">
+              <span class="storage-label">저장 공간</span>
+              <span class="storage-values" id="storage-values">계산 중...</span>
+            </div>
+            <div class="storage-percent" id="storage-percent">0%</div>
+          </div>
+          <div class="storage-bar">
+            <div class="storage-bar-fill" id="storage-bar-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <!-- 최근 파일 -->
+        <section class="section-block">
+          <div class="section-header">
+            <h3>최근 파일</h3>
+            <button class="btn-text" data-view="files" data-params="sort=last_accessed&dir=desc">전체보기</button>
+          </div>
+          <div class="recent-files-scroll" id="recent-files"></div>
+        </section>
+
+        <!-- 빠른 접근 -->
+        <section class="section-block">
+          <h3>빠른 접근</h3>
+          <div class="quick-grid">
+            <button class="quick-btn" id="quick-new-customer">
+              <span class="quick-icon">👤</span>
+              <span>신규 고객</span>
+            </button>
+            <button class="quick-btn" id="quick-upload">
+              <span class="quick-icon">📤</span>
+              <span>파일 업로드</span>
+            </button>
+            <button class="quick-btn" id="quick-scan">
+              <span class="quick-icon">📷</span>
+              <span>문서 스캔</span>
+            </button>
+            <button class="quick-btn" data-view="files" data-params="starred=1">
+              <span class="quick-icon">⭐</span>
+              <span>즐겨찾기</span>
+            </button>
+            <button class="quick-btn" data-view="files" data-params="type=보장분석표">
+              <span class="quick-icon">📊</span>
+              <span>보장분석표</span>
+            </button>
+            <button class="quick-btn" data-view="files" data-params="type=청약서">
+              <span class="quick-icon">📝</span>
+              <span>청약서</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 고객 폴더 최근 -->
+        <section class="section-block">
+          <div class="section-header">
+            <h3>고객 폴더</h3>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button class="btn-text" id="customer-category-add">분류 추가</button>
+              <button class="btn-text" data-view="files">전체보기</button>
+            </div>
+          </div>
+          <div id="customer-folders-list" class="folder-card-grid"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ─ 뷰: 파일 관리자 ─ -->
+    <section id="view-files" class="view">
+      <!-- 툴바 -->
+      <div class="files-toolbar">
+        <div class="breadcrumb" id="breadcrumb">
+          <span class="breadcrumb-home" data-folder-id="">🏠 홈</span>
+        </div>
+        <div class="toolbar-actions">
+          <button class="btn-icon" id="btn-view-grid" title="그리드">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+          </button>
+          <button class="btn-icon" id="btn-view-list" title="리스트">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          </button>
+          <select id="file-type-filter" class="filter-select">
+            <option value="">전체</option>
+            <option value="보장분석표">보장분석표</option>
+            <option value="인적사항">인적사항</option>
+            <option value="제안서">제안서</option>
+            <option value="청약서">청약서</option>
+            <option value="이미지">이미지</option>
+            <option value="PDF">PDF</option>
+            <option value="기타">기타</option>
+          </select>
+          <select id="file-sort" class="filter-select">
+            <option value="updated_at|desc">최근 수정</option>
+            <option value="name|asc">이름 오름차순</option>
+            <option value="name|desc">이름 내림차순</option>
+            <option value="size|desc">크기 큰순</option>
+            <option value="created_at|desc">최근 생성</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 다중 선택 툴바 -->
+      <div class="selection-toolbar hidden" id="selection-toolbar">
+        <span id="selection-count">0개 선택됨</span>
+        <div class="selection-actions">
+          <button id="sel-move" class="btn-sm">이동</button>
+          <button id="sel-delete" class="btn-sm btn-danger">삭제</button>
+          <button id="sel-star" class="btn-sm">★ 즐겨찾기</button>
+          <button id="sel-cancel" class="btn-sm btn-ghost">취소</button>
+        </div>
+      </div>
+
+      <div id="files-container" class="files-container grid-view">
+        <div id="subfolders-section"></div>
+        <div id="files-grid"></div>
+        <div id="files-pagination" class="pagination"></div>
+      </div>
+      <div id="files-empty" class="empty-state hidden">
+        <div class="empty-icon">📂</div>
+        <p>이 폴더는 비어있습니다.</p>
+        <button class="btn-primary" id="btn-upload-empty">파일 업로드</button>
+      </div>
+    </section>
+
+    <!-- ─ 뷰: 검색 ─ -->
+    <section id="view-search" class="view">
+      <div class="search-header">
+        <div class="search-input-wrap">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+          <input type="text" id="search-input" placeholder="고객명, 파일명, 보험사 검색..." autocomplete="off" />
+          <button id="search-clear" class="hidden">✕</button>
+        </div>
+      </div>
+      <div id="search-results" class="search-results">
+        <div class="search-placeholder">
+          <p>검색어를 입력하면 파일과 폴더를 찾아드려요</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─ 뷰: 자료실 ─ -->
+    <section id="view-library" class="view">
+      <div class="library-wrap">
+        <div class="library-head">
+          <h2 class="page-title-h2">자료실</h2>
+          <div class="segmented" id="library-tabs">
+            <button class="segment active" data-lib-tab="team">👥 팀 공용</button>
+            <button class="segment" data-lib-tab="personal">🔒 내 자료실</button>
+          </div>
+        </div>
+
+        <!-- 팀 공용 자료실 -->
+        <div id="library-team" class="library-panel">
+          <div class="library-notice" id="library-team-notice">
+            <span class="notice-icon">👥</span>
+            <div>
+              <strong>팀 전체가 함께 보는 공간입니다.</strong>
+              <p id="library-team-perm-text">자료 추가·수정·삭제는 지사장 이상만 가능합니다.</p>
+            </div>
+          </div>
+          <div class="library-actions hidden" id="library-team-actions">
+            <button class="btn-primary-sm" id="lib-team-new-folder">📁 새 폴더</button>
+            <button class="btn-primary-sm" id="lib-team-upload">📤 업로드</button>
+          </div>
+          <div id="library-team-folders"></div>
+        </div>
+
+        <!-- 내 자료실 -->
+        <div id="library-personal" class="library-panel hidden">
+          <div class="library-notice personal">
+            <span class="notice-icon">🔒</span>
+            <div>
+              <strong>나만 볼 수 있는 개인 자료실입니다.</strong>
+              <p>보험사별 약관, 브로슈어, 비교표 등을 보관하세요.</p>
+            </div>
+          </div>
+          <div class="library-actions">
+            <button class="btn-primary-sm" id="lib-personal-new-folder">📁 새 폴더</button>
+          </div>
+          <div id="library-folders"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─ 뷰: 휴지통 ─ -->
+    <section id="view-trash" class="view">
+      <div class="trash-header">
+        <h2>휴지통</h2>
+        <button id="btn-empty-trash" class="btn-danger-sm">전체 비우기</button>
+      </div>
+      <p class="trash-info">30일이 지난 항목은 자동으로 삭제됩니다.</p>
+      <div id="trash-list"></div>
+    </section>
+
+    <!-- ─ 뷰: 설정 ─ -->
+    <section id="view-settings" class="view">
+      <div class="settings-list">
+        <h2 class="settings-title">설정</h2>
+
+        <div class="settings-section">
+          <h3>계정</h3>
+          <div class="settings-item">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <strong id="settings-name">-</strong>
+                <span class="rank-badge" id="settings-rank">-</span>
+              </div>
+              <p id="settings-email" class="settings-sub">-</p>
+            </div>
+          </div>
+          <button class="settings-btn" id="btn-change-password">비밀번호 변경</button>
+          <button class="settings-btn" id="btn-manage-sessions">세션 관리</button>
+        </div>
+
+        <div class="settings-section hidden" id="member-manage-section">
+          <h3>팀 관리</h3>
+          <button class="settings-btn" id="btn-manage-members">👥 팀원 직급 관리</button>
+        </div>
+
+        <div class="settings-section">
+          <h3>보안</h3>
+          <div class="settings-item">
+            <span>2단계 인증 (TOTP)</span>
+            <button class="btn-toggle" id="btn-2fa-toggle">설정</button>
+          </div>
+          <div class="settings-item">
+            <span>PIN 잠금</span>
+            <button class="btn-toggle" id="btn-pin-setup">설정</button>
+          </div>
+          <div class="settings-item">
+            <span>주민번호 마스킹</span>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggle-masking" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>화면</h3>
+          <div class="settings-item">
+            <span>다크 모드</span>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggle-dark-mode" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <button class="settings-btn btn-danger-text" id="btn-logout">로그아웃</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 하단 내비게이션 -->
+  <nav class="bottom-nav" id="bottom-nav">
+    <button class="nav-btn active" data-view="dashboard">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <span>홈</span>
+    </button>
+    <button class="nav-btn" data-view="search">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+      <span>검색</span>
+    </button>
+    <button class="nav-btn nav-center" id="nav-add-btn">
+      <div class="nav-add-circle">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </div>
+    </button>
+    <button class="nav-btn" data-view="library">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <span>자료실</span>
+    </button>
+    <button class="nav-btn" data-view="settings">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>설정</span>
+    </button>
+  </nav>
+
+  <!-- + FAB 메뉴 -->
+  <div class="fab-menu hidden" id="fab-menu">
+    <div class="fab-backdrop" id="fab-backdrop"></div>
+    <div class="fab-items">
+      <button class="fab-item" id="fab-new-customer">
+        <span class="fab-icon">👤</span>
+        <span class="fab-label">신규 고객 폴더</span>
+      </button>
+      <button class="fab-item" id="fab-new-folder">
+        <span class="fab-icon">📁</span>
+        <span class="fab-label">폴더 만들기</span>
+      </button>
+      <button class="fab-item" id="fab-new-text">
+        <span class="fab-icon">📝</span>
+        <span class="fab-label">새 텍스트 문서</span>
+      </button>
+      <button class="fab-item" id="fab-upload">
+        <span class="fab-icon">📤</span>
+        <span class="fab-label">파일 업로드</span>
+      </button>
+      <button class="fab-item" id="fab-scan">
+        <span class="fab-icon">📷</span>
+        <span class="fab-label">문서 스캔</span>
+      </button>
+    </div>
+  </div>
+
+</div><!-- #app -->
+
+<!-- ── 로그인 화면 ────────────────────────────────────── -->
+<div id="auth-screen">
+  <div class="auth-container">
+    <div class="auth-logo">
+      <svg width="64" height="64" viewBox="0 0 56 56" fill="none">
+        <rect width="56" height="56" rx="16" fill="#1E40AF"/>
+        <path d="M14 36L21 20L28 32L35 22L42 36" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="42" cy="36" r="3.5" fill="#60A5FA"/>
+      </svg>
+      <h1>InsureCloud</h1>
+      <p>보험설계사를 위한 스마트 문서 관리</p>
+    </div>
+
+    <!-- 탭 -->
+    <div class="auth-tabs">
+      <button class="auth-tab active" data-tab="login">로그인</button>
+      <button class="auth-tab" data-tab="signup">회원가입</button>
+    </div>
+
+    <!-- 로그인 폼 -->
+    <form id="login-form" class="auth-form">
+      <div class="form-group">
+        <label>이메일</label>
+        <input type="email" id="login-email" placeholder="이메일 입력" autocomplete="email" required />
+      </div>
+      <div class="form-group">
+        <label>비밀번호</label>
+        <div class="input-with-btn">
+          <input type="password" id="login-password" placeholder="비밀번호 입력" autocomplete="current-password" required />
+          <button type="button" class="btn-eye" data-target="login-password">👁</button>
+        </div>
+      </div>
+      <div id="totp-group" class="form-group hidden">
+        <label>2FA 인증 코드</label>
+        <input type="text" id="login-totp" placeholder="6자리 코드" maxlength="6" inputmode="numeric" />
+      </div>
+      <div id="login-error" class="form-error hidden"></div>
+      <button type="submit" class="btn-primary btn-full" id="login-submit">로그인</button>
+    </form>
+
+    <!-- 회원가입 폼 -->
+    <form id="signup-form" class="auth-form hidden">
+      <div class="form-group">
+        <label>이름</label>
+        <input type="text" id="signup-name" placeholder="이름 입력" autocomplete="name" required />
+      </div>
+      <div class="form-group">
+        <label>직급</label>
+        <select id="signup-rank">
+          <option value="FC" selected>FC</option>
+          <option value="팀장">팀장</option>
+          <option value="지사장">지사장</option>
+          <option value="본부장">본부장</option>
+        </select>
+        <p style="margin-top:6px;font-size:12px;color:var(--text-muted)">공용 자료실 수정 권한은 지사장 이상입니다. 직급은 관리자가 나중에 변경할 수 있어요.</p>
+      </div>
+      <div class="form-group">
+        <label>이메일</label>
+        <input type="email" id="signup-email" placeholder="이메일 입력" autocomplete="email" required />
+      </div>
+      <div class="form-group">
+        <label>비밀번호</label>
+        <div class="input-with-btn">
+          <input type="password" id="signup-password" placeholder="8자 이상, 영문+숫자" autocomplete="new-password" required />
+          <button type="button" class="btn-eye" data-target="signup-password">👁</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>비밀번호 확인</label>
+        <input type="password" id="signup-confirm" placeholder="비밀번호 재입력" autocomplete="new-password" required />
+      </div>
+      <div id="signup-error" class="form-error hidden"></div>
+      <button type="submit" class="btn-primary btn-full" id="signup-submit">회원가입</button>
+    </form>
+  </div>
+</div>
+
+<!-- ── 모달 컨테이너 ──────────────────────────────────── -->
+<div id="modal-overlay" class="modal-overlay hidden">
+  <div class="modal-box" id="modal-box">
+    <div class="modal-header">
+      <h3 id="modal-title">모달 제목</h3>
+      <button class="modal-close" id="modal-close">✕</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-footer" id="modal-footer"></div>
+  </div>
+</div>
+
+<!-- ── 드래그앤드롭 오버레이 ─────────────────────────── -->
+<div id="drop-overlay" class="drop-overlay hidden">
+  <div class="drop-message">
+    <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <p>여기에 파일을 놓으세요</p>
+  </div>
+</div>
+
+<!-- ── 토스트 ─────────────────────────────────────────── -->
+<div id="toast-container" class="toast-container"></div>
+
+<!-- ── 컨텍스트 메뉴 (데스크톱 우클릭 / 모바일 길게 누르기) ── -->
+<div id="context-menu" class="context-menu hidden"></div>
+
+<!-- ── 파일 뷰어 ─────────────────────────────────────── -->
+<div id="file-viewer" class="file-viewer hidden">
+  <div class="viewer-header">
+    <button class="btn-icon viewer-close" id="viewer-close">✕</button>
+    <span id="viewer-title" class="viewer-title"></span>
+    <div class="viewer-actions">
+      <button class="btn-icon" id="viewer-edit" title="수정">✏️</button>
+      <button class="btn-icon" id="viewer-download" title="다운로드">⬇</button>
+      <button class="btn-icon" id="viewer-share" title="공유">🔗</button>
+    </div>
+  </div>
+  <div class="viewer-body" id="viewer-body"></div>
+</div>
+
+<!-- ── 문서 스캐너 ─────────────────────────────────────── -->
+<div id="scanner-screen" class="scanner-screen hidden">
+  <div class="scanner-header">
+    <button id="scanner-close" class="btn-icon">✕</button>
+    <span>문서 스캔</span>
+    <button id="scanner-flash" class="btn-icon">⚡</button>
+  </div>
+  <div class="scanner-viewport">
+    <video id="scanner-video" autoplay playsinline></video>
+    <canvas id="scanner-overlay"></canvas>
+    <div class="scanner-guide"></div>
+  </div>
+  <div class="scanner-controls">
+    <button id="scanner-gallery" class="scanner-btn-sm">갤러리</button>
+    <button id="scanner-capture" class="scanner-capture-btn">
+      <div class="scanner-capture-inner"></div>
+    </button>
+    <button id="scanner-flip" class="scanner-btn-sm">전환</button>
+  </div>
+  <canvas id="scanner-canvas" class="hidden"></canvas>
+  <input type="file" id="scanner-file-input" accept="image/*" capture="environment" class="hidden" />
+
+  <!-- 촬영 후 편집 -->
+  <div id="scanner-preview-screen" class="scanner-preview hidden">
+    <div class="scanner-preview-header">
+      <button id="scanner-retake">다시 촬영</button>
+      <span>문서 편집</span>
+      <button id="scanner-save-btn" class="btn-primary-sm">저장</button>
+    </div>
+    <canvas id="scanner-preview-canvas"></canvas>
+    <div class="scanner-preview-actions">
+      <button id="scan-rotate">↩ 회전</button>
+      <button id="scan-enhance">✨ 화질 보정</button>
+      <select id="scan-format"><option value="jpg">JPEG</option><option value="pdf">PDF</option></select>
+    </div>
+  </div>
+</div>
+
+<!-- 숨겨진 파일 입력 -->
+<input type="file" id="file-input" multiple accept=".pdf,.jpg,.jpeg,.png,.gif,.heic,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.hwp,.hwpx,.m4a" class="hidden" />
+<input type="file" id="folder-input" webkitdirectory directory multiple class="hidden" />
+
+<script src="/assets/js/api.js?v=20260806"></script>
+<script src="/assets/js/auth.js?v=20260806"></script>
+<script src="/assets/js/utils.js?v=20260806"></script>
+<script src="/assets/js/viewer.js?v=20260806"></script>
+<script src="/assets/js/scanner.js?v=20260806"></script>
+<script src="/assets/js/filemanager.js?v=20260806"></script>
+<script src="/assets/js/app.js?v=20260806"></script>
+<script src="/assets/js/pwa.js?v=20260806"></script>
+</body>
+</html>

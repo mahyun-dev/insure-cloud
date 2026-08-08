@@ -1,0 +1,35 @@
+{
+  "name": "InsureCloud",
+  "short_name": "InsureCloud",
+  "description": "보험설계사를 위한 모바일 최적화 문서 클라우드",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0F172A",
+  "theme_color": "#1E40AF",
+  "orientation": "portrait",
+  "lang": "ko",
+  "icons": [
+    { "src": "/assets/icons/icon-72.png",   "sizes": "72x72",   "type": "image/png" },
+    { "src": "/assets/icons/icon-96.png",   "sizes": "96x96",   "type": "image/png" },
+    { "src": "/assets/icons/icon-128.png",  "sizes": "128x128", "type": "image/png" },
+    { "src": "/assets/icons/icon-144.png",  "sizes": "144x144", "type": "image/png" },
+    { "src": "/assets/icons/icon-152.png",  "sizes": "152x152", "type": "image/png" },
+    { "src": "/assets/icons/icon-192.png",  "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/assets/icons/icon-384.png",  "sizes": "384x384", "type": "image/png" },
+    { "src": "/assets/icons/icon-512.png",  "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "신규 고객",
+      "url": "/?action=new-customer",
+      "icons": [{ "src": "/assets/icons/icon-96.png", "sizes": "96x96" }]
+    },
+    {
+      "name": "파일 검색",
+      "url": "/?action=search",
+      "icons": [{ "src": "/assets/icons/icon-96.png", "sizes": "96x96" }]
+    }
+  ],
+  "categories": ["productivity", "business"],
+  "screenshots": []
+}
