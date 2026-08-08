@@ -72,6 +72,11 @@ class Security {
         return mb_substr($clean, 0, $maxLen, 'UTF-8');
     }
 
+    // 유효한 #RRGGBB 값만 통과, 아니면 기본값
+    public static function hexColor(mixed $value, string $fallback): string {
+        return (is_string($value) && preg_match('/^#[0-9A-Fa-f]{6}$/', $value)) ? $value : $fallback;
+    }
+
     public static function validateEmail(string $email): bool {
         return (bool) filter_var($email, FILTER_VALIDATE_EMAIL) && strlen($email) <= 255;
     }

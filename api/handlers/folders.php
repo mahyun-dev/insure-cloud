@@ -132,24 +132,19 @@ function createFolder(array $user): void {
     $body     = getJsonBody();
     $name     = Security::sanitizeString($body['name'] ?? '', 255);
     $parentId = isset($body['parent_id']) && $body['parent_id'] !== '' && $body['parent_id'] !== null ? (int)$body['parent_id'] : null;
-    $color    = $body['color'] ?? '#4F81C7';
+    $color    = Security::hexColor($body['color'] ?? null, '#4F81C7');
     $icon     = Security::sanitizeString($body['icon'] ?? 'folder', 50);
     $isTeam   = !empty($body['is_team']) ? 1 : 0;
 
     if (!$name) Response::error('폴더 이름을 입력해주세요.');
-    if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $color)) $color = '#4F81C7';
 
-    // 부모 폴더 접근 확인 + 팀 여부 상속
-    if ($parentId) {
-        $parent = fetchAccessibleFolder($parentId, $uid);
-        if (!$parent) Response::error('상위 폴더를 찾을 수 없습니다.', 404);
-        if (!empty($parent['is_team'])) $isTeam = 1;
-    }
-
-    // 팀 공용 폴더 생성은 지사장 이상만
-    if ($isTeam && !Auth::canManageTeam($user)) {
-        Response::forbidden('공용 자료실에 폴더를 만들려면 지사장 이상 직급이 필요합니다.');
-    }
+    // 부모 폴더 접근 확인 + 팀 여부 상속 (팀 공용 폴더 생성은 지사장 이상만)
+    $isTeam = inheritTeamFlagFromFolder(
+        $parentId, $uid, $isTeam,
+        '공용 자료실에 폴더를 만들려면 지사장 이상 직급이 필요합니다.',
+        $user,
+        '상위 폴더를 찾을 수 없습니다.'
+    );
 
     // 동일 위치 중복 이름 확인 (팀 폴더는 전체 범위, 개인 폴더는 본인 범위)
     if ($isTeam) {
@@ -188,10 +183,9 @@ function createCustomerFolder(int $uid): void {
     $parentId     = isset($body['parent_id']) && $body['parent_id'] !== '' ? (int)$body['parent_id'] : null;
     $categoryName = Security::sanitizeString($body['category_name'] ?? '', 100);
     $templateFileId = isset($body['analysis_template_file_id']) ? (int)$body['analysis_template_file_id'] : null;
-    $color        = $body['color'] ?? '#4F81C7';
+    $color        = Security::hexColor($body['color'] ?? null, '#4F81C7');
 
     if (!$customerName) Response::error('고객 이름을 입력해주세요.');
-    if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $color)) $color = '#4F81C7';
 
     // 카테고리명이 전달되었고 parent_id가 없으면 루트 카테고리 폴더를 자동 사용/생성
     if ($parentId === null && $categoryName) {
@@ -263,9 +257,7 @@ function createCustomerFolder(int $uid): void {
         $generatedSize = 0;
         $generatedSize += createCustomerInfoTextFile($uid, (int)$rootId, $customerName, $birth, $phone);
         $generatedSize += createAnalysisExcelFile($uid, (int)$rootId, $templateFileId);
-        if ($generatedSize > 0) {
-            Database::query('UPDATE users SET storage_used=storage_used+? WHERE id=?', [$generatedSize, $uid]);
-        }
+        Storage::add($uid, $generatedSize);
 
         Database::commit();
         Logger::folderCreate($uid, (int)$rootId, $folderName);
@@ -403,27 +395,17 @@ function createGeneratedFileRecord(
     string $fileType,
     string $content
 ): int {
-    $uuid = Security::generateUuid();
-    $storagePath = Security::buildStoragePath($uid, $uuid, $ext);
-    $dir = dirname($storagePath);
-
-    if (!is_dir($dir)) {
-        mkdir($dir, 0750, true);
-        @file_put_contents($dir . '/.htaccess', "Options -Indexes\nphp_flag engine off\ndeny from all\n");
-    }
-
-    file_put_contents($storagePath, $content);
-    $size = filesize($storagePath);
-    $checksum = hash_file('sha256', $storagePath);
+    $stored = FileManager::writeGenerated($uid, $ext, $content);
 
     Database::insert(
         'INSERT INTO files (user_id, folder_id, uuid, name, original_name, storage_path,
                             size, mime_type, file_type, checksum, thumbnail_path)
          VALUES (?,?,?,?,?,?,?,?,?,?,NULL)',
-        [$uid, $folderId, $uuid, $name, $originalName, $storagePath, $size, $mime, $fileType, $checksum]
+        [$uid, $folderId, $stored['uuid'], $name, $originalName, $stored['storage_path'],
+         $stored['size'], $mime, $fileType, $stored['checksum']]
     );
 
-    return (int)$size;
+    return $stored['size'];
 }
 
 function generateBlankXlsxBytes(): ?string {
@@ -499,11 +481,8 @@ function getFolder(int $fid, array $user): void {
     );
 
     // 파일 목록
-    $page    = max(1, (int)($_GET['page'] ?? 1));
-    $perPage = min(100, max(10, (int)($_GET['per_page'] ?? 30)));
-    $offset  = ($page - 1) * $perPage;
-    $sortCol = in_array($_GET['sort'] ?? '', ['name','size','created_at','updated_at']) ? $_GET['sort'] : 'updated_at';
-    $sortDir = ($_GET['dir'] ?? 'desc') === 'asc' ? 'ASC' : 'DESC';
+    $pg = paginationParams(30, 100);
+    [$sortCol, $sortDir] = sortParams(['name','size','created_at','updated_at']);
     $typeFilter = $_GET['type'] ?? null;
 
     // 팀 폴더 안의 파일은 모두에게 보임, 개인 폴더는 본인 것만
@@ -514,8 +493,8 @@ function getFolder(int $fid, array $user): void {
     $fWhere = implode(' AND ', $fCond);
 
     $totalFiles = (int)Database::fetch("SELECT COUNT(*) as cnt FROM files WHERE $fWhere", $fParams)['cnt'];
-    $fParams[]  = $perPage;
-    $fParams[]  = $offset;
+    $fParams[]  = $pg['per_page'];
+    $fParams[]  = $pg['offset'];
     $files = Database::fetchAll(
         "SELECT id, uuid, name, original_name, size, mime_type, file_type, is_starred, is_team,
                 thumbnail_path, created_at, updated_at, download_count, version
@@ -543,14 +522,15 @@ function getFolder(int $fid, array $user): void {
         }
     }
 
+    $meta = paginationMeta($totalFiles, $pg);
     Response::success([
         'folder'     => $folder,
         'subfolders' => $subFolders,
         'files'      => $files,
         'total_files'=> $totalFiles,
-        'page'       => $page,
-        'per_page'   => $perPage,
-        'pages'      => max(1, (int)ceil($totalFiles / $perPage)),
+        'page'       => $meta['page'],
+        'per_page'   => $meta['per_page'],
+        'pages'      => $meta['pages'],
         'notes'      => $notes,
         'breadcrumb' => $breadcrumb,
         'can_edit'   => canWriteItem($folder, $user),
@@ -566,7 +546,7 @@ function updateFolder(int $fid, array $user): void {
 
     $body  = getJsonBody();
     $name  = isset($body['name']) ? Security::sanitizeString($body['name'], 255) : $folder['name'];
-    $color = isset($body['color']) && preg_match('/^#[0-9A-Fa-f]{6}$/', $body['color']) ? $body['color'] : $folder['color'];
+    $color = Security::hexColor($body['color'] ?? null, $folder['color']);
     $icon  = isset($body['icon']) ? Security::sanitizeString($body['icon'], 50) : $folder['icon'];
     $customerName  = isset($body['customer_name']) ? Security::sanitizeString($body['customer_name'], 100) : $folder['customer_name'];
     $customerBirth = isset($body['customer_birth']) ? Security::sanitizeString($body['customer_birth'], 10) : $folder['customer_birth'];
@@ -620,9 +600,6 @@ function toggleFolderStar(string $method, int $fid, array $user): void {
     $uid    = (int)$user['id'];
     $folder = fetchAccessibleFolder($fid, $uid);
     if (!$folder) Response::notFound();
-    if (!empty($folder['is_team'])) assertWritable($folder, $user);
 
-    $newVal = $folder['is_starred'] ? 0 : 1;
-    Database::query('UPDATE folders SET is_starred=? WHERE id=?', [$newVal, $fid]);
-    Response::success(['is_starred' => (bool)$newVal]);
+    respondToggleStar('folders', $folder, $user);
 }

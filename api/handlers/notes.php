@@ -37,10 +37,9 @@ function createNote(int $uid): void {
     $content  = Security::sanitizeString($body['content'] ?? '', 2000);
     $folderId = isset($body['folder_id']) ? (int)$body['folder_id'] : null;
     $pinned   = !empty($body['is_pinned']) ? 1 : 0;
-    $color    = $body['color'] ?? '#FFFDE7';
+    $color    = Security::hexColor($body['color'] ?? null, '#FFFDE7');
 
     if (!$content) Response::error('메모 내용을 입력해주세요.');
-    if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $color)) $color = '#FFFDE7';
 
     if ($folderId) {
         $folder = Database::fetch(
@@ -63,7 +62,7 @@ function updateNote(int $nid, int $uid): void {
     $body    = getJsonBody();
     $content = isset($body['content']) ? Security::sanitizeString($body['content'], 2000) : $note['content'];
     $pinned  = array_key_exists('is_pinned', $body) ? (int)(bool)$body['is_pinned'] : $note['is_pinned'];
-    $color   = (isset($body['color']) && preg_match('/^#[0-9A-Fa-f]{6}$/', $body['color'])) ? $body['color'] : $note['color'];
+    $color   = Security::hexColor($body['color'] ?? null, $note['color']);
 
     Database::query(
         'UPDATE notes SET content=?, is_pinned=?, color=? WHERE id=?',

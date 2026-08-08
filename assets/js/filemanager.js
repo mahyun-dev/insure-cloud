@@ -130,7 +130,7 @@ const FileManager = (() => {
     sec.querySelectorAll('.subfolder-card').forEach(card => {
       card.addEventListener('click', () => openFolder(+card.dataset.folderId));
       // 길게 누르면 컨텍스트 메뉴
-      _addLongPress(card, () => _showFolderContextMenu(+card.dataset.folderId, folders.find(f => f.id == card.dataset.folderId)));
+      Utils.addLongPress(card, () => _showFolderContextMenu(+card.dataset.folderId, folders.find(f => f.id == card.dataset.folderId)));
     });
   }
 
@@ -194,19 +194,10 @@ const FileManager = (() => {
       Viewer.open(file);
     });
 
-    // 우클릭 (데스크톱) → 커서 위치 컨텍스트 메뉴
-    card.addEventListener('contextmenu', e => {
-      e.preventDefault();
-      _showFileContextMenu(file, card, e.clientX, e.clientY);
-    });
-
-    // 길게 누르기 (모바일) → 컨텍스트 메뉴 (바텀시트)
-    let pressTimer;
-    card.addEventListener('touchstart', () => {
-      pressTimer = setTimeout(() => _showFileContextMenu(file, card), 550);
-    }, { passive: true });
-    card.addEventListener('touchend',  () => clearTimeout(pressTimer), { passive: true });
-    card.addEventListener('touchmove', () => clearTimeout(pressTimer), { passive: true });
+    // 우클릭(데스크톱)은 커서 위치, 길게 누르기(모바일)는 바텀시트
+    Utils.addLongPress(card, e => {
+      _showFileContextMenu(file, card, e ? e.clientX : null, e ? e.clientY : null);
+    }, 550);
 
     // 스와이프 (왼쪽)
     Utils.addSwipe(card, () => {
@@ -221,7 +212,7 @@ const FileManager = (() => {
         e.stopPropagation();
         _closeSwiped();
         const action = btn.dataset.action;
-        if (action === 'share')  _shareFile(file);
+        if (action === 'share')  Utils.shareFileDialog(file);
         if (action === 'star')   _starFile(file, card);
         if (action === 'delete') _deleteFile(file.id, file.name);
       });
@@ -243,7 +234,7 @@ const FileManager = (() => {
       items.push({ icon: '📦', label: '이동', run: () => _showMoveDialog([file.id]) });
     }
     items.push({ icon: file.is_starred ? '★' : '⭐', label: file.is_starred ? '즐겨찾기 해제' : '즐겨찾기 추가', run: () => _starFile(file, card) });
-    items.push({ icon: '🔗', label: '공유 링크', run: () => _shareFile(file) });
+    items.push({ icon: '🔗', label: '공유 링크', run: () => Utils.shareFileDialog(file) });
     items.push({ icon: '☑️', label: '선택', run: () => _toggleSelect(card, file.id) });
     if (canWrite) {
       items.push({ icon: '🗑', label: '삭제', danger: true, run: () => _deleteFile(file.id, file.name) });
@@ -323,7 +314,7 @@ const FileManager = (() => {
   }
 
   function _changeFileType(file) {
-    const types = ['보장분석표', '인적사항', '제안서', '청약서', '이미지', 'PDF', '기타'];
+    const types = Utils.FILE_TYPES;
     Utils.Modal.open('분류 변경',
       `<div class="sheet-menu">
          ${types.map(t => `<button class="sheet-menu-item${file.file_type === t ? ' active' : ''}" data-type="${t}">
@@ -476,41 +467,28 @@ const FileManager = (() => {
     if (!files.length) return;
     const isTeam = !!opts.team || (_currentIsTeam && folderId === _currentFolderId);
 
-    // 업로드 진행 UI
-    const progressBox = document.createElement('div');
-    progressBox.className = 'upload-progress';
-    progressBox.innerHTML = `<div class="upload-progress-header">📤 업로드 중 (0/${files.length})</div>
-      <div id="upload-items"></div>`;
-    document.body.appendChild(progressBox);
-    const itemsEl  = progressBox.querySelector('#upload-items');
-    const headerEl = progressBox.querySelector('.upload-progress-header');
+    const progress = Utils.uploadProgressBox(`📤 업로드 중 (0/${files.length})`);
 
     let done = 0;
     for (const file of files) {
-      const itemEl = document.createElement('div');
-      itemEl.className = 'upload-progress-item';
-      itemEl.innerHTML = `<div class="upload-progress-name">${Utils.escapeHtml(file.name)}</div>
-        <div class="upload-progress-bar-wrap"><div class="upload-progress-bar" style="width:0%"></div></div>`;
-      itemsEl.appendChild(itemEl);
-      const bar = itemEl.querySelector('.upload-progress-bar');
-
+      const item = progress.addItem(file.name);
       try {
         const fd = new FormData();
         fd.append('file', file);
         if (folderId) fd.append('folder_id', folderId);
         if (isTeam)   fd.append('is_team', '1');
 
-        await API.files.upload(fd, pct => { bar.style.width = pct + '%'; });
-        bar.style.background = '#22C55E';
+        await API.files.upload(fd, pct => item.progress(pct));
+        item.succeed();
         done++;
-        headerEl.textContent = `📤 업로드 중 (${done}/${files.length})`;
+        progress.setHeader(`📤 업로드 중 (${done}/${files.length})`);
       } catch (err) {
-        bar.style.background = '#EF4444';
+        item.fail();
         Utils.toast(`${file.name}: ${err.message}`, 'error');
       }
     }
 
-    setTimeout(() => progressBox.remove(), 2000);
+    progress.close();
     Utils.toast(`${done}개 파일 업로드 완료`, 'success');
     if (typeof opts.onDone === 'function') opts.onDone();
     else openFolder(folderId, _currentPage);
@@ -521,14 +499,7 @@ const FileManager = (() => {
   async function uploadFolderFiles(files, baseFolderId = null) {
     if (!files.length) return;
 
-    const progressBox = document.createElement('div');
-    progressBox.className = 'upload-progress';
-    progressBox.innerHTML = `<div class="upload-progress-header">📁 폴더 업로드 준비 중...</div>
-      <div id="upload-items"></div>`;
-    document.body.appendChild(progressBox);
-
-    const itemsEl = progressBox.querySelector('#upload-items');
-    const headerEl = progressBox.querySelector('.upload-progress-header');
+    const progress = Utils.uploadProgressBox('📁 폴더 업로드 준비 중...');
     const folderCache = new Map();
 
     const ensureFolder = async (name, parentId) => {
@@ -550,7 +521,7 @@ const FileManager = (() => {
 
     let done = 0;
     const targetFiles = files.filter(f => f && f.name && f.size >= 0);
-    headerEl.textContent = `📁 폴더 업로드 중 (0/${targetFiles.length})`;
+    progress.setHeader(`📁 폴더 업로드 중 (0/${targetFiles.length})`);
 
     for (const file of targetFiles) {
       const relPath = (file.webkitRelativePath || file.name || '').replace(/^\/+/, '');
@@ -562,28 +533,23 @@ const FileManager = (() => {
         targetFolderId = await ensureFolder(seg, targetFolderId);
       }
 
-      const itemEl = document.createElement('div');
-      itemEl.className = 'upload-progress-item';
-      itemEl.innerHTML = `<div class="upload-progress-name">${Utils.escapeHtml(relPath)}</div>
-        <div class="upload-progress-bar-wrap"><div class="upload-progress-bar" style="width:0%"></div></div>`;
-      itemsEl.appendChild(itemEl);
-      const bar = itemEl.querySelector('.upload-progress-bar');
+      const item = progress.addItem(relPath);
 
       try {
         const fd = new FormData();
         fd.append('file', file);
         if (targetFolderId) fd.append('folder_id', targetFolderId);
-        await API.files.upload(fd, pct => { bar.style.width = pct + '%'; });
-        bar.style.background = '#22C55E';
+        await API.files.upload(fd, pct => item.progress(pct));
+        item.succeed();
         done++;
-        headerEl.textContent = `📁 폴더 업로드 중 (${done}/${targetFiles.length})`;
+        progress.setHeader(`📁 폴더 업로드 중 (${done}/${targetFiles.length})`);
       } catch (err) {
-        bar.style.background = '#EF4444';
+        item.fail();
         Utils.toast(`${file.name}: ${err.message}`, 'error');
       }
     }
 
-    setTimeout(() => progressBox.remove(), 2000);
+    progress.close();
     Utils.toast(`${done}개 파일 업로드 완료`, 'success');
     openFolder(baseFolderId, _currentPage);
     window.dispatchEvent(new Event('stats:refresh'));
@@ -618,52 +584,6 @@ const FileManager = (() => {
       }
       Utils.toast(starred ? '즐겨찾기 추가' : '즐겨찾기 해제', 'success');
     } catch (e) { Utils.toast(e.message, 'error'); }
-  }
-
-  // ── 파일 공유 ───────────────────────────────────────────────────
-  function _shareFile(file) {
-    Utils.Modal.open(
-      '파일 공유',
-      `<div class="form-group">
-         <label>공유 기간</label>
-         <select id="share-expires" class="form-control" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-subtle);color:var(--text)">
-           <option value="1">1일</option>
-           <option value="3">3일</option>
-           <option value="7" selected>7일</option>
-           <option value="30">30일</option>
-           <option value="0">무기한</option>
-         </select>
-       </div>
-       <div class="form-group">
-         <label>비밀번호 (선택)</label>
-         <input type="password" id="share-password" placeholder="공유 링크 비밀번호" />
-       </div>`,
-      `<button class="btn-secondary btn-full" id="share-cancel-btn">취소</button>
-       <button class="btn-primary btn-full" id="share-ok-btn">링크 생성</button>`
-    );
-
-    document.getElementById('share-cancel-btn').onclick = () => Utils.Modal.close();
-    document.getElementById('share-ok-btn').onclick = async () => {
-      const expiresIn = +document.getElementById('share-expires').value;
-      const password  = document.getElementById('share-password').value;
-
-      try {
-        const res = await API.shares.create({ file_id: file.id, expires_in: expiresIn, password: password || undefined });
-        const url = res.data?.url;
-        Utils.Modal.close();
-
-        // 공유 URL 표시
-        Utils.Modal.open('공유 링크 생성 완료',
-          `<p style="font-size:13px;color:var(--text-muted);margin-bottom:12px">아래 링크로 파일을 공유하세요.</p>
-           <div style="background:var(--bg-subtle);padding:12px;border-radius:var(--radius);word-break:break-all;font-size:13px;font-family:monospace">${Utils.escapeHtml(url)}</div>`,
-          `<button class="btn-primary btn-full" id="share-copy-btn">🔗 링크 복사</button>
-           <button class="btn-secondary btn-full" id="share-kakao-btn">📤 카카오톡 공유</button>`
-        );
-        document.getElementById('share-copy-btn').onclick = () => Utils.copyToClipboard(url);
-        document.getElementById('share-kakao-btn').onclick = () => Utils.shareViaSystem(url, file.name);
-
-      } catch (e) { Utils.toast(e.message, 'error'); }
-    };
   }
 
   // ── 폴더 생성 모달 ──────────────────────────────────────────────
@@ -879,48 +799,11 @@ const FileManager = (() => {
 
   // ── 폴더 컨텍스트 메뉴 ─────────────────────────────────────────
   function _showFolderContextMenu(folderId, folder) {
-    if (!folder) return;
-    Utils.Modal.open(
-      Utils.escapeHtml(folder.name),
-      `<div style="display:flex;flex-direction:column;gap:6px">
-         <button class="settings-btn" id="ctx-open">📂 열기</button>
-         <button class="settings-btn" id="ctx-rename">✏️ 이름 변경</button>
-         <button class="settings-btn" id="ctx-star">${folder.is_starred ? '★ 즐겨찾기 해제' : '⭐ 즐겨찾기 추가'}</button>
-         <button class="settings-btn btn-danger-text" id="ctx-delete">🗑 삭제</button>
-       </div>`, ''
-    );
-
-    document.getElementById('ctx-open').onclick   = () => { Utils.Modal.close(); openFolder(folderId); };
-    document.getElementById('ctx-rename').onclick = () => {
-      Utils.Modal.close();
-      Utils.Modal.prompt('폴더 이름 변경', '새 이름 입력', async newName => {
-        try {
-          await API.folders.update(folderId, { name: newName });
-          Utils.toast('이름이 변경되었습니다.', 'success');
-          openFolder(_currentFolderId, _currentPage);
-        } catch (e) { Utils.toast(e.message, 'error'); }
-      }, folder.name);
-    };
-    document.getElementById('ctx-star').onclick = async () => {
-      Utils.Modal.close();
-      try {
-        await API.folders.star(folderId);
-        openFolder(_currentFolderId, _currentPage);
-      } catch (e) { Utils.toast(e.message, 'error'); }
-    };
-    document.getElementById('ctx-delete').onclick = () => {
-      Utils.Modal.close();
-      Utils.Modal.confirm(
-        `'${folder.name}' 폴더를 휴지통으로 이동할까요? 폴더 안의 파일도 함께 이동됩니다.`,
-        async () => {
-          try {
-            await API.folders.delete(folderId);
-            Utils.toast('폴더가 삭제되었습니다.', 'success');
-            openFolder(_currentFolderId, _currentPage);
-          } catch (e) { Utils.toast(e.message, 'error'); }
-        }, '삭제', true
-      );
-    };
+    Utils.folderActionMenu(folder, {
+      deleteConfirm: `'${folder?.name}' 폴더를 휴지통으로 이동할까요? 폴더 안의 파일도 함께 이동됩니다.`,
+      onOpen: () => openFolder(folderId),
+      onChanged: () => openFolder(_currentFolderId, _currentPage),
+    });
   }
 
   // ── 뷰 전환 버튼 ────────────────────────────────────────────────
@@ -1007,26 +890,8 @@ const FileManager = (() => {
     };
   }
 
-  // ── 긴 누르기 ───────────────────────────────────────────────────
-  function _addLongPress(el, callback, delay = 600) {
-    let timer;
-    el.addEventListener('touchstart',  () => { timer = setTimeout(callback, delay); }, { passive: true });
-    el.addEventListener('touchend',    () => clearTimeout(timer), { passive: true });
-    el.addEventListener('touchmove',   () => clearTimeout(timer), { passive: true });
-    el.addEventListener('contextmenu', e => { e.preventDefault(); callback(); });
-  }
-
   function _showView(name) {
-    document.querySelectorAll('.view').forEach(v => {
-      v.classList.remove('active');
-      v.classList.add('hidden');
-    });
-    const view = document.getElementById('view-' + name);
-    if (view) {
-      view.classList.remove('hidden');
-      view.classList.add('active');
-    }
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    Utils.activateView(name);
     document.getElementById('page-title').innerHTML =
       `<svg width="24" height="24" viewBox="0 0 56 56" fill="none"><rect width="56" height="56" rx="10" fill="#1E40AF"/><path d="M14 36L21 20L28 32L35 22L42 36" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>InsureCloud</span>`;
   }

@@ -55,11 +55,8 @@ function listFiles(int $uid): void {
     $folderId = ($hasFolderParam && $folderRaw !== '') ? (int)$folderRaw : null;
     $type     = $_GET['type'] ?? null;
     $starred  = isset($_GET['starred']) && $_GET['starred'] === '1';
-    $page     = max(1, (int)($_GET['page'] ?? 1));
-    $perPage  = min(100, max(10, (int)($_GET['per_page'] ?? 30)));
-    $offset   = ($page - 1) * $perPage;
-    $sortCol  = in_array($_GET['sort'] ?? '', ['name','size','created_at','updated_at','file_type']) ? $_GET['sort'] : 'updated_at';
-    $sortDir  = ($_GET['dir'] ?? 'desc') === 'asc' ? 'ASC' : 'DESC';
+    $pg       = paginationParams(30, 100);
+    [$sortCol, $sortDir] = sortParams(['name','size','created_at','updated_at','file_type']);
 
     $cond   = ['user_id=?', 'is_team=0', 'deleted_at IS NULL'];
     $params = [$uid];
@@ -78,8 +75,8 @@ function listFiles(int $uid): void {
     $where = implode(' AND ', $cond);
     $total = (int)Database::fetch("SELECT COUNT(*) as cnt FROM files WHERE $where", $params)['cnt'];
 
-    $params[] = $perPage;
-    $params[] = $offset;
+    $params[] = $pg['per_page'];
+    $params[] = $pg['offset'];
     $files = Database::fetchAll(
         "SELECT id, uuid, name, original_name, size, mime_type, file_type, is_starred, is_team,
                 thumbnail_path, created_at, updated_at, download_count, version, folder_id
@@ -87,13 +84,7 @@ function listFiles(int $uid): void {
         $params
     );
 
-    Response::success([
-        'files'    => $files,
-        'total'    => $total,
-        'page'     => $page,
-        'per_page' => $perPage,
-        'pages'    => max(1, (int)ceil($total / $perPage)),
-    ]);
+    Response::success(['files' => $files] + paginationMeta($total, $pg));
 }
 
 function uploadFile(array $user): void {
@@ -110,17 +101,12 @@ function uploadFile(array $user): void {
     $name     = Security::sanitizeString($_POST['name'] ?? '', 255);
     $isTeam   = !empty($_POST['is_team']) ? 1 : 0;
 
-    // 폴더 접근 확인 + 팀 여부 상속
-    if ($folderId) {
-        $folder = fetchAccessibleFolder($folderId, $uid);
-        if (!$folder) Response::error('폴더를 찾을 수 없습니다.', 404);
-        if (!empty($folder['is_team'])) $isTeam = 1;
-    }
-
-    // 공용 자료실 업로드는 지사장 이상만
-    if ($isTeam && !Auth::canManageTeam($user)) {
-        Response::forbidden('공용 자료실에 파일을 올리려면 지사장 이상 직급이 필요합니다.');
-    }
+    // 폴더 접근 확인 + 팀 여부 상속 (공용 자료실은 지사장 이상만)
+    $isTeam = inheritTeamFlagFromFolder(
+        $folderId, $uid, $isTeam,
+        '공용 자료실에 파일을 올리려면 지사장 이상 직급이 필요합니다.',
+        $user
+    );
 
     // 다중 파일 처리
     $uploadedFiles = isset($_FILES['files']) ? $_FILES['files'] : null;
@@ -153,10 +139,7 @@ function saveFileRecord(array $uploadedFile, int $uid, ?int $folderId, ?string $
     Security::validateFileUpload($uploadedFile);
 
     // 스토리지 용량 확인
-    $quota = Database::fetch('SELECT storage_used, storage_quota FROM users WHERE id=?', [$uid]);
-    if ($quota['storage_used'] + $uploadedFile['size'] > $quota['storage_quota']) {
-        Response::error('저장 공간이 부족합니다. 현재 사용: ' . Security::formatBytes($quota['storage_used']));
-    }
+    Storage::assertAvailable($uid, (int)$uploadedFile['size']);
 
     $meta = [];
     if ($fileType) $meta['file_type'] = $fileType;
@@ -178,7 +161,7 @@ function saveFileRecord(array $uploadedFile, int $uid, ?int $folderId, ?string $
     );
 
     // 스토리지 사용량 갱신
-    Database::query('UPDATE users SET storage_used=storage_used+? WHERE id=?', [$saved['size'], $uid]);
+    Storage::add($uid, (int)$saved['size']);
 
     Logger::fileUpload($uid, (int)$fileId, $saved['original_name']);
 
@@ -246,38 +229,24 @@ function createTextFile(array $user): void {
     $folderId = isset($body['folder_id']) && $body['folder_id'] !== '' && $body['folder_id'] !== null ? (int)$body['folder_id'] : null;
     $isTeam   = !empty($body['is_team']) ? 1 : 0;
 
-    if ($folderId) {
-        $folder = fetchAccessibleFolder($folderId, $uid);
-        if (!$folder) Response::error('폴더를 찾을 수 없습니다.', 404);
-        if (!empty($folder['is_team'])) $isTeam = 1;
-    }
-    if ($isTeam && !Auth::canManageTeam($user)) {
-        Response::forbidden('공용 자료실에 문서를 만들려면 지사장 이상 직급이 필요합니다.');
-    }
+    $isTeam = inheritTeamFlagFromFolder(
+        $folderId, $uid, $isTeam,
+        '공용 자료실에 문서를 만들려면 지사장 이상 직급이 필요합니다.',
+        $user
+    );
 
-    $quota = Database::fetch('SELECT storage_used, storage_quota FROM users WHERE id=?', [$uid]);
-    if ((int)$quota['storage_used'] + strlen($content) > (int)$quota['storage_quota']) {
-        Response::error('저장 공간이 부족합니다.');
-    }
+    Storage::assertAvailable($uid, strlen($content));
 
-    $uuid = Security::generateUuid();
-    $storagePath = Security::buildStoragePath($uid, $uuid, 'txt');
-    $dir = dirname($storagePath);
-    if (!is_dir($dir)) {
-        mkdir($dir, 0750, true);
-        @file_put_contents($dir . '/.htaccess', "Options -Indexes\nphp_flag engine off\ndeny from all\n");
-    }
-    file_put_contents($storagePath, $content);
-    $size = (int)filesize($storagePath);
-    $checksum = hash_file('sha256', $storagePath);
+    $stored = FileManager::writeGenerated($uid, 'txt', $content);
 
     $fileId = Database::insert(
         'INSERT INTO files (user_id, folder_id, uuid, name, original_name, storage_path,
                             size, mime_type, file_type, is_team, checksum)
          VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-        [$uid, $folderId, $uuid, $name, $name . '.txt', $storagePath, $size, 'text/plain', '기타', $isTeam, $checksum]
+        [$uid, $folderId, $stored['uuid'], $name, $name . '.txt', $stored['storage_path'],
+         $stored['size'], 'text/plain', '기타', $isTeam, $stored['checksum']]
     );
-    Database::query('UPDATE users SET storage_used=storage_used+? WHERE id=?', [$size, $uid]);
+    Storage::add($uid, $stored['size']);
 
     Logger::log('FILE_CREATE_TEXT', $uid, 'file', (int)$fileId, ['name' => $name]);
     Response::created(Database::fetch('SELECT * FROM files WHERE id=?', [(int)$fileId]), '텍스트 문서가 생성되었습니다.');
@@ -326,12 +295,7 @@ function updateTextContent(int $fid, array $user): void {
         }
 
         // 용량은 파일 소유자 기준으로 계산 (팀 파일을 다른 관리자가 수정하는 경우 포함)
-        $quota = Database::fetch('SELECT storage_used, storage_quota FROM users WHERE id=?', [(int)$file['user_id']]);
-        $oldSize = (int)$file['size'];
-        $nextUsed = (int)$quota['storage_used'] - $oldSize + (int)$newSize;
-        if ($nextUsed > (int)$quota['storage_quota']) {
-            Response::error('저장 공간이 부족합니다.');
-        }
+        $nextUsed = Storage::assertAvailable((int)$file['user_id'], (int)$newSize, (int)$file['size']);
 
         if (file_put_contents((string)$file['storage_path'], $newContent) === false) {
             Response::serverError('파일 저장에 실패했습니다.');
@@ -344,7 +308,7 @@ function updateTextContent(int $fid, array $user): void {
              WHERE id=?',
             [$newName, $newType, (int)$newSize, $checksum, 'text/plain', $fid]
         );
-        Database::query('UPDATE users SET storage_used=? WHERE id=?', [$nextUsed, (int)$file['user_id']]);
+        Storage::set((int)$file['user_id'], $nextUsed);
 
         Logger::log('FILE_TEXT_UPDATE', $uid, 'file', $fid, ['name' => $originalName]);
         Response::success(Database::fetch('SELECT * FROM files WHERE id=?', [$fid]), '텍스트 내용이 수정되었습니다.');
@@ -364,7 +328,7 @@ function deleteFile(int $fid, array $user): void {
     if ($permanent) {
         FileManager::delete($file['storage_path'], $file['thumbnail_path']);
         Database::query('DELETE FROM files WHERE id=?', [$fid]);
-        Database::query('UPDATE users SET storage_used=GREATEST(0, storage_used-?) WHERE id=?', [(int)$file['size'], (int)$file['user_id']]);
+        Storage::release((int)$file['user_id'], (int)$file['size']);
     } else {
         Database::query('UPDATE files SET deleted_at=NOW() WHERE id=?', [$fid]);
     }
@@ -408,11 +372,8 @@ function toggleFileStar(int $fid, array $user): void {
     $uid  = (int)$user['id'];
     $file = fetchAccessibleFile($fid, $uid);
     if (!$file) Response::notFound();
-    if (!empty($file['is_team'])) assertWritable($file, $user);
 
-    $newVal = $file['is_starred'] ? 0 : 1;
-    Database::query('UPDATE files SET is_starred=? WHERE id=?', [$newVal, $fid]);
-    Response::success(['is_starred' => (bool)$newVal]);
+    respondToggleStar('files', $file, $user);
 }
 
 function bulkOperation(array $user): void {
@@ -505,14 +466,10 @@ function replaceFile(int $fid, array $user): void {
 
     // 교체 후에는 교체한 사람이 새 소유자가 됨 (용량도 각자 정산)
     $oldOwnerId = (int)$file['user_id'];
-    $quota = Database::fetch('SELECT storage_used, storage_quota FROM users WHERE id=?', [$uid]);
     $newSize = (int)$uploaded['size'];
     $oldSize = (int)$file['size'];
     $ownSizeToRemove = ($oldOwnerId === $uid) ? $oldSize : 0;
-    $nextUsed = (int)$quota['storage_used'] - $ownSizeToRemove + $newSize;
-    if ($nextUsed > (int)$quota['storage_quota']) {
-        Response::error('저장 공간이 부족합니다.');
-    }
+    $nextUsed = Storage::assertAvailable($uid, $newSize, $ownSizeToRemove);
 
     Database::beginTransaction();
     try {
@@ -543,9 +500,9 @@ function replaceFile(int $fid, array $user): void {
             ]
         );
 
-        Database::query('UPDATE users SET storage_used=? WHERE id=?', [$nextUsed, $uid]);
+        Storage::set($uid, $nextUsed);
         if ($oldOwnerId !== $uid) {
-            Database::query('UPDATE users SET storage_used=GREATEST(0, storage_used-?) WHERE id=?', [$oldSize, $oldOwnerId]);
+            Storage::release($oldOwnerId, $oldSize);
         }
 
         Database::commit();

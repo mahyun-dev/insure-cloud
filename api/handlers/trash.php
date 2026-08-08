@@ -27,9 +27,7 @@ function handleTrash(string $method, ?string $id, ?string $action): void {
 
 function listTrash(array $user): void {
     $uid     = (int)$user['id'];
-    $page    = max(1, (int)($_GET['page'] ?? 1));
-    $perPage = min(50, max(10, (int)($_GET['per_page'] ?? 20)));
-    $offset  = ($page - 1) * $perPage;
+    $pg      = paginationParams();
 
     $cutoff = date('Y-m-d H:i:s', time() - TRASH_RETENTION_DAYS * 86400);
 
@@ -42,7 +40,7 @@ function listTrash(array $user): void {
                 deleted_at, folder_id
          FROM files WHERE $scope AND deleted_at IS NOT NULL AND deleted_at > ?
          ORDER BY deleted_at DESC LIMIT ? OFFSET ?",
-        [$uid, $cutoff, $perPage, $offset]
+        [$uid, $cutoff, $pg['per_page'], $pg['offset']]
     );
 
     $total = (int)Database::fetch(
@@ -59,13 +57,9 @@ function listTrash(array $user): void {
     );
 
     Response::success([
-        'files'    => $files,
-        'folders'  => $folders,
-        'total'    => $total,
-        'page'     => $page,
-        'per_page' => $perPage,
-        'pages'    => max(1, (int)ceil($total / $perPage)),
-    ]);
+        'files'   => $files,
+        'folders' => $folders,
+    ] + paginationMeta($total, $pg));
 }
 
 function restoreItem(int $id, array $user): void {
@@ -105,7 +99,7 @@ function purgeItem(int $id, array $user): void {
             $sizeByOwner[(int)$f['user_id']] = ($sizeByOwner[(int)$f['user_id']] ?? 0) + (int)$f['size'];
         }
         foreach ($sizeByOwner as $ownerId => $size) {
-            Database::query('UPDATE users SET storage_used=GREATEST(0, storage_used-?) WHERE id=?', [$size, $ownerId]);
+            Storage::release($ownerId, $size);
         }
     } else {
         $file = fetchAccessibleFile($id, $uid, true);
@@ -113,7 +107,7 @@ function purgeItem(int $id, array $user): void {
         assertWritable($file, $user);
         FileManager::delete($file['storage_path'], $file['thumbnail_path']);
         Database::query('DELETE FROM files WHERE id=?', [$id]);
-        Database::query('UPDATE users SET storage_used=GREATEST(0, storage_used-?) WHERE id=?', [(int)$file['size'], (int)$file['user_id']]);
+        Storage::release((int)$file['user_id'], (int)$file['size']);
     }
 
     Response::success(null, '영구 삭제되었습니다.');
@@ -133,8 +127,6 @@ function emptyTrash(int $uid): void {
     }
     Database::query('DELETE FROM files WHERE user_id=? AND is_team=0 AND deleted_at IS NOT NULL', [$uid]);
     Database::query('DELETE FROM folders WHERE user_id=? AND is_team=0 AND deleted_at IS NOT NULL', [$uid]);
-    if ($totalSize > 0) {
-        Database::query('UPDATE users SET storage_used=GREATEST(0, storage_used-?) WHERE id=?', [$totalSize, $uid]);
-    }
+    Storage::release($uid, $totalSize);
     Response::success(null, '휴지통을 비웠습니다.');
 }

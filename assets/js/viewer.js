@@ -70,6 +70,14 @@ const Viewer = (() => {
     }
   }
 
+  // id로 파일을 불러와 뷰어 열기
+  async function openById(id) {
+    try {
+      const res = await API.files.get(id);
+      if (res?.data) open(res.data);
+    } catch (e) { Utils.toast(e.message, 'error'); }
+  }
+
   function close() {
     document.getElementById('file-viewer').classList.add('hidden');
     document.getElementById('viewer-body').innerHTML = '';
@@ -90,13 +98,13 @@ const Viewer = (() => {
 
   function share() {
     if (!_currentFile) return;
-    _shareFile(_currentFile);
+    Utils.shareFileDialog(_currentFile);
   }
 
   function edit() {
     if (!_currentFile) return;
 
-    const typeOptions = ['보장분석표', '인적사항', '제안서', '청약서', '이미지', 'PDF', '기타'];
+    const typeOptions = Utils.FILE_TYPES;
     const canEditText = _isTextFile(_currentFile);
     Utils.Modal.open(
       '파일 수정',
@@ -125,10 +133,7 @@ const Viewer = (() => {
     );
 
     if (canEditText) {
-      fetch(API.files.previewUrl(_currentFile.id), {
-        headers: { Authorization: `Bearer ${API.getAccessToken()}` }
-      })
-      .then(r => r.text())
+      API.files.fetchText(_currentFile.id)
       .then(text => {
         const ta = document.getElementById('file-edit-content');
         if (ta) ta.value = text;
@@ -251,10 +256,7 @@ const Viewer = (() => {
 
   // ── 텍스트 렌더 ─────────────────────────────────────────────────
   function _renderText(file, bodyEl) {
-    fetch(API.files.previewUrl(file.id), {
-      headers: { Authorization: `Bearer ${API.getAccessToken()}` }
-    })
-    .then(r => r.text())
+    API.files.fetchText(file.id)
     .then(text => {
       // 마스킹
       if (Utils.isMaskingEnabled()) {
@@ -284,11 +286,7 @@ const Viewer = (() => {
     const loadText = async () => {
       textarea.disabled = true;
       try {
-        const res = await fetch(API.files.previewUrl(file.id), {
-          headers: { Authorization: `Bearer ${API.getAccessToken()}` }
-        });
-        const text = await res.text();
-        textarea.value = text;
+        textarea.value = await API.files.fetchText(file.id);
       } catch {
         Utils.toast('텍스트를 불러오지 못했습니다.', 'error');
       } finally {
@@ -339,51 +337,6 @@ const Viewer = (() => {
         <p style="font-size:13px;opacity:.7;margin-bottom:24px">${Utils.formatBytes(file.size)}</p>
         <button onclick="Viewer.download()" class="btn-primary">⬇ 다운로드</button>
       </div>`;
-  }
-
-  // ── 공유 UI ─────────────────────────────────────────────────────
-  function _shareFile(file) {
-    Utils.Modal.open(
-      '파일 공유',
-      `<div class="form-group">
-         <label>공유 기간</label>
-         <select id="share-expires" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-subtle);color:var(--text)">
-           <option value="1">1일</option>
-           <option value="7" selected>7일</option>
-           <option value="30">30일</option>
-           <option value="0">무기한</option>
-         </select>
-       </div>
-       <div class="form-group">
-         <label>비밀번호 (선택)</label>
-         <input type="password" id="share-pw-input" placeholder="공유 링크 비밀번호" />
-       </div>`,
-      `<button class="btn-secondary btn-full" id="share-cancel">취소</button>
-       <button class="btn-primary btn-full" id="share-create">링크 생성</button>`
-    );
-
-    document.getElementById('share-cancel').onclick = () => Utils.Modal.close();
-    document.getElementById('share-create').onclick = async () => {
-      const expiresIn = +document.getElementById('share-expires').value;
-      const pw        = document.getElementById('share-pw-input').value;
-
-      try {
-        const res = await API.shares.create({ file_id: file.id, expires_in: expiresIn, password: pw || undefined });
-        const url = res.data?.url;
-        Utils.Modal.close();
-
-        Utils.Modal.open('공유 링크',
-          `<p style="font-size:13px;color:var(--text-muted);margin-bottom:12px">아래 링크를 공유하세요.</p>
-           <div style="background:var(--bg-subtle);padding:12px;border-radius:var(--radius);word-break:break-all;font-size:12px;font-family:monospace;margin-bottom:12px">${Utils.escapeHtml(url)}</div>
-           ${res.data?.expires_at ? `<p style="font-size:12px;color:var(--text-muted)">만료: ${Utils.formatDateFull(res.data.expires_at)}</p>` : ''}`,
-          `<button class="btn-primary btn-full" id="share-copy">🔗 링크 복사</button>
-           <button class="btn-secondary btn-full" id="share-sys">📤 공유하기</button>`
-        );
-        document.getElementById('share-copy').onclick = () => Utils.copyToClipboard(url);
-        document.getElementById('share-sys').onclick  = () => Utils.shareViaSystem(url, file.name);
-
-      } catch (e) { Utils.toast(e.message, 'error'); }
-    };
   }
 
   // ── 핀치 줌 ─────────────────────────────────────────────────────
@@ -475,5 +428,5 @@ const Viewer = (() => {
     Utils.toast('외부 앱으로 파일을 엽니다.', 'info');
   }
 
-  return { init, open, close, download, openExternal: _openExternally };
+  return { init, open, openById, close, download, openExternal: _openExternally };
 })();

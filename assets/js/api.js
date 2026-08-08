@@ -183,6 +183,13 @@ const API = (() => {
     replace:      (id, fd, onProg) => upload(`/files/${id}/replace`, fd, onProg),
     updateContent:(id, b) => put(`/files/${id}/content`, b),
     createText:   (b)  => post('/files/create-text', b),
+    // 텍스트 파일 원문 읽기 (미리보기/편집 공통)
+    fetchText:    async (id) => {
+      const res = await fetch(files.previewUrl(id), {
+        headers: { Authorization: `Bearer ${getAccessToken()}` }
+      });
+      return res.text();
+    },
   };
 
   // ── Folders/Files combined (folder detail) ────────────────────

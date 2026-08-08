@@ -48,19 +48,7 @@
 
   // ── 뷰 전환 ─────────────────────────────────────────────────────
   function showView(name, params = {}) {
-    document.querySelectorAll('.view').forEach(v => {
-      v.classList.remove('active');
-      v.classList.add('hidden');
-    });
-    const view = document.getElementById('view-' + name);
-    if (view) {
-      view.classList.remove('hidden');
-      view.classList.add('active');
-    }
-
-    document.querySelectorAll('.nav-btn').forEach(b =>
-      b.classList.toggle('active', b.dataset.view === name)
-    );
+    Utils.activateView(name);
 
     if (name === 'dashboard') loadDashboard();
     if (name === 'trash')     loadTrash();
@@ -196,12 +184,7 @@
     }).join('');
 
     container.querySelectorAll('.recent-file-card').forEach(card => {
-      card.addEventListener('click', async () => {
-        try {
-          const res = await API.files.get(+card.dataset.id);
-          if (res?.data) Viewer.open(res.data);
-        } catch (e) { Utils.toast(e.message, 'error'); }
-      });
+      card.addEventListener('click', () => Viewer.openById(+card.dataset.id));
     });
   }
 
@@ -235,18 +218,9 @@
 
       const folderMap = new Map(folders.map(f => [String(f.id), f]));
       container.querySelectorAll('.folder-card').forEach(card => {
-        card.addEventListener('click', () => {
-          showView('files');
-          FileManager.openFolder(+card.dataset.id);
-        });
+        card.addEventListener('click', () => _openFolderInFilesView(+card.dataset.id));
 
-        const openMenu = () => _showCustomerCategoryMenu(folderMap.get(card.dataset.id));
-        card.addEventListener('contextmenu', e => { e.preventDefault(); openMenu(); });
-
-        let timer;
-        card.addEventListener('touchstart', () => { timer = setTimeout(openMenu, 600); }, { passive: true });
-        card.addEventListener('touchend', () => clearTimeout(timer), { passive: true });
-        card.addEventListener('touchmove', () => clearTimeout(timer), { passive: true });
+        Utils.addLongPress(card, () => _showCustomerCategoryMenu(folderMap.get(card.dataset.id)));
       });
 
     } catch { container.innerHTML = ''; }
@@ -268,63 +242,21 @@
   }
 
   function _showCustomerCategoryMenu(folder) {
-    if (!folder) return;
-
-    Utils.Modal.open(
-      Utils.escapeHtml(folder.name),
-      `<div style="display:flex;flex-direction:column;gap:6px">
-         <button class="settings-btn" id="cust-open">📂 열기</button>
-         <button class="settings-btn" id="cust-rename">✏️ 이름 변경</button>
-         <button class="settings-btn" id="cust-star">${folder.is_starred ? '★ 즐겨찾기 해제' : '⭐ 즐겨찾기 추가'}</button>
-         <button class="settings-btn btn-danger-text" id="cust-delete">🗑 삭제</button>
-       </div>`,
-      ''
-    );
-
-    document.getElementById('cust-open').onclick = () => {
-      Utils.Modal.close();
-      showView('files');
-      FileManager.openFolder(folder.id);
-    };
-
-    document.getElementById('cust-rename').onclick = () => {
-      Utils.Modal.close();
-      Utils.Modal.prompt('고객 분류 폴더 이름 변경', '새 이름 입력', async newName => {
-        try {
-          await API.folders.update(folder.id, { name: newName });
-          Utils.toast('이름이 변경되었습니다.', 'success');
-          loadCustomerFolders();
-        } catch (e) { Utils.toast(e.message, 'error'); }
-      }, folder.name);
-    };
-
-    document.getElementById('cust-star').onclick = async () => {
-      Utils.Modal.close();
-      try {
-        await API.folders.star(folder.id);
+    Utils.folderActionMenu(folder, {
+      renameTitle:   '고객 분류 폴더 이름 변경',
+      deleteConfirm: `'${folder?.name}' 분류 폴더를 휴지통으로 이동할까요?`,
+      deletedToast:  '분류 폴더가 삭제되었습니다.',
+      onOpen: () => _openFolderInFilesView(folder.id),
+      onChanged: action => {
         loadCustomerFolders();
-      } catch (e) { Utils.toast(e.message, 'error'); }
-    };
+        if (action === 'delete') loadStats();
+      },
+    });
+  }
 
-    document.getElementById('cust-delete').onclick = () => {
-      Utils.Modal.close();
-      Utils.Modal.confirm(
-        `'${folder.name}' 분류 폴더를 휴지통으로 이동할까요?`,
-        async () => {
-          try {
-            await API.folders.delete(folder.id);
-            Utils.toast('분류 폴더가 삭제되었습니다.', 'success');
-            if (FileManager.getCurrentFolderId() === folder.id) {
-              FileManager.openFolder(null);
-            }
-            loadCustomerFolders();
-            loadStats();
-          } catch (e) { Utils.toast(e.message, 'error'); }
-        },
-        '삭제',
-        true
-      );
-    };
+  function _openFolderInFilesView(folderId) {
+    showView('files');
+    FileManager.openFolder(folderId);
   }
 
   // ── 검색 ────────────────────────────────────────────────────────
@@ -374,22 +306,14 @@
         results.innerHTML = html;
 
         results.querySelectorAll('[data-folder-id]').forEach(el => {
-          el.addEventListener('click', () => {
-            showView('files');
-            FileManager.openFolder(+el.dataset.folderId);
-          });
+          el.addEventListener('click', () => _openFolderInFilesView(+el.dataset.folderId));
         });
         results.querySelectorAll('[data-file-id]').forEach(el => {
-          el.addEventListener('click', async () => {
-            try {
-              const res = await API.files.get(+el.dataset.fileId);
-              if (res?.data) Viewer.open(res.data);
-            } catch (e) { Utils.toast(e.message, 'error'); }
-          });
+          el.addEventListener('click', () => Viewer.openById(+el.dataset.fileId));
         });
 
       } catch (e) {
-        results.innerHTML = `<p style="color:var(--red-500);padding:20px">${Utils.escapeHtml(e.message)}</p>`;
+        results.innerHTML = Utils.errorHtml(e.message);
       }
     }, 350);
 
@@ -423,7 +347,7 @@
 
   async function loadTrash() {
     const listEl = document.getElementById('trash-list');
-    listEl.innerHTML = '<div class="skeleton" style="height:80px;border-radius:10px;margin-bottom:8px"></div>'.repeat(3);
+    listEl.innerHTML = Utils.skeletonRows(3, 80, 10);
 
     try {
       const res  = await API.trash.list();
@@ -469,7 +393,7 @@
         });
       });
 
-    } catch (e) { listEl.innerHTML = `<p style="color:var(--red-500);padding:20px">${Utils.escapeHtml(e.message)}</p>`; }
+    } catch (e) { listEl.innerHTML = Utils.errorHtml(e.message); }
   }
 
   function trashItemHtml(id, icon, name, date, type) {
@@ -523,7 +447,7 @@
 
   async function _loadTeamLibrary() {
     const container = document.getElementById('library-team-folders');
-    container.innerHTML = '<div class="skeleton" style="height:60px;border-radius:12px;margin-bottom:8px"></div>'.repeat(3);
+    container.innerHTML = Utils.skeletonRows(3, 60, 12);
 
     try {
       const res     = await API.folders.teamList();
@@ -581,39 +505,26 @@
       );
 
       container.querySelectorAll('.team-folder-card').forEach(el => {
-        el.addEventListener('click', () => {
-          showView('files');
-          FileManager.openFolder(+el.dataset.folderId);
-        });
+        el.addEventListener('click', () => _openFolderInFilesView(+el.dataset.folderId));
 
         if (!canEdit) return;
         const folder = folders.find(f => f.id === +el.dataset.folderId);
         if (!folder) return;
-        const openMenu = () => _showLibraryFolderMenu(folder, true);
-        el.addEventListener('contextmenu', e => { e.preventDefault(); openMenu(); });
-        let timer;
-        el.addEventListener('touchstart', () => { timer = setTimeout(openMenu, 600); }, { passive: true });
-        el.addEventListener('touchend', () => clearTimeout(timer), { passive: true });
-        el.addEventListener('touchmove', () => clearTimeout(timer), { passive: true });
+        Utils.addLongPress(el, () => _showLibraryFolderMenu(folder));
       });
 
       container.querySelectorAll('.lib-file-item').forEach(el => {
-        el.addEventListener('click', async () => {
-          try {
-            const res = await API.files.get(+el.dataset.fileId);
-            if (res?.data) Viewer.open(res.data);
-          } catch (e) { Utils.toast(e.message, 'error'); }
-        });
+        el.addEventListener('click', () => Viewer.openById(+el.dataset.fileId));
       });
 
     } catch (e) {
-      container.innerHTML = `<p style="color:var(--red-500);padding:20px">${Utils.escapeHtml(e.message)}</p>`;
+      container.innerHTML = Utils.errorHtml(e.message);
     }
   }
 
   async function _loadPersonalLibrary() {
     const container = document.getElementById('library-folders');
-    container.innerHTML = '<div class="skeleton" style="height:60px;border-radius:12px;margin-bottom:8px"></div>'.repeat(3);
+    container.innerHTML = Utils.skeletonRows(3, 60, 12);
 
     try {
       // 개인 자료실: 루트의 비고객 폴더
@@ -644,82 +555,26 @@
       </div>`;
 
       container.querySelectorAll('[data-folder-id]').forEach(el => {
-        el.addEventListener('click', () => {
-          showView('files');
-          FileManager.openFolder(+el.dataset.folderId);
-        });
+        el.addEventListener('click', () => _openFolderInFilesView(+el.dataset.folderId));
 
         const folder = folders.find(f => f.id === +el.dataset.folderId);
         if (!folder) return;
 
-        const openMenu = () => _showLibraryFolderMenu(folder, false);
-        el.addEventListener('contextmenu', e => { e.preventDefault(); openMenu(); });
-
-        let timer;
-        el.addEventListener('touchstart', () => { timer = setTimeout(openMenu, 600); }, { passive: true });
-        el.addEventListener('touchend', () => clearTimeout(timer), { passive: true });
-        el.addEventListener('touchmove', () => clearTimeout(timer), { passive: true });
+        Utils.addLongPress(el, () => _showLibraryFolderMenu(folder));
       });
 
     } catch { container.innerHTML = ''; }
   }
 
-  function _showLibraryFolderMenu(folder, isTeam) {
-    Utils.Modal.open(
-      Utils.escapeHtml(folder.name),
-      `<div style="display:flex;flex-direction:column;gap:6px">
-         <button class="settings-btn" id="lib-open">📂 열기</button>
-         <button class="settings-btn" id="lib-rename">✏️ 이름 변경</button>
-         <button class="settings-btn" id="lib-star">${folder.is_starred ? '★ 즐겨찾기 해제' : '⭐ 즐겨찾기 추가'}</button>
-         <button class="settings-btn btn-danger-text" id="lib-delete">🗑 삭제</button>
-       </div>`,
-      ''
-    );
-
-    document.getElementById('lib-open').onclick = () => {
-      Utils.Modal.close();
-      showView('files');
-      FileManager.openFolder(folder.id);
-    };
-
-    document.getElementById('lib-rename').onclick = () => {
-      Utils.Modal.close();
-      Utils.Modal.prompt('자료실 폴더 이름 변경', '새 이름 입력', async newName => {
-        try {
-          await API.folders.update(folder.id, { name: newName });
-          Utils.toast('이름이 변경되었습니다.', 'success');
-          loadLibrary();
-        } catch (e) { Utils.toast(e.message, 'error'); }
-      }, folder.name);
-    };
-
-    document.getElementById('lib-star').onclick = async () => {
-      Utils.Modal.close();
-      try {
-        await API.folders.star(folder.id);
+  function _showLibraryFolderMenu(folder) {
+    Utils.folderActionMenu(folder, {
+      renameTitle: '자료실 폴더 이름 변경',
+      onOpen: () => _openFolderInFilesView(folder.id),
+      onChanged: action => {
         loadLibrary();
-      } catch (e) { Utils.toast(e.message, 'error'); }
-    };
-
-    document.getElementById('lib-delete').onclick = () => {
-      Utils.Modal.close();
-      Utils.Modal.confirm(
-        `'${folder.name}' 폴더를 휴지통으로 이동할까요?`,
-        async () => {
-          try {
-            await API.folders.delete(folder.id);
-            Utils.toast('폴더가 삭제되었습니다.', 'success');
-            if (FileManager.getCurrentFolderId() === folder.id) {
-              FileManager.openFolder(null);
-            }
-            loadLibrary();
-            loadStats();
-          } catch (e) { Utils.toast(e.message, 'error'); }
-        },
-        '삭제',
-        true
-      );
-    };
+        if (action === 'delete') loadStats();
+      },
+    });
   }
 
   // ── 설정 ────────────────────────────────────────────────────────

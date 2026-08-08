@@ -4,6 +4,9 @@
 
 const Utils = (() => {
 
+  // 파일 분류 목록 (분류 변경 / 파일 수정 공통)
+  const FILE_TYPES = ['보장분석표', '인적사항', '제안서', '청약서', '이미지', 'PDF', '기타'];
+
   // ── 토스트 알림 ─────────────────────────────────────────────────
   function toast(message, type = 'info', duration = 3500) {
     const container = document.getElementById('toast-container');
@@ -205,6 +208,177 @@ const Utils = (() => {
     ).join('');
   }
 
+  function skeletonRows(count = 3, height = 80, radius = 10) {
+    return `<div class="skeleton" style="height:${height}px;border-radius:${radius}px;margin-bottom:8px"></div>`.repeat(count);
+  }
+
+  function errorHtml(message) {
+    return `<p style="color:var(--red-500);padding:20px">${escapeHtml(message)}</p>`;
+  }
+
+  // ── 뷰 전환 (네비게이션 활성 상태 포함) ─────────────────────────
+  function activateView(name) {
+    document.querySelectorAll('.view').forEach(v => {
+      v.classList.remove('active');
+      v.classList.add('hidden');
+    });
+    const view = document.getElementById('view-' + name);
+    if (view) {
+      view.classList.remove('hidden');
+      view.classList.add('active');
+    }
+    document.querySelectorAll('.nav-btn').forEach(b =>
+      b.classList.toggle('active', b.dataset.view === name)
+    );
+  }
+
+  // ── 길게 누르기 / 우클릭 ────────────────────────────────────────
+  function addLongPress(el, callback, delay = 600) {
+    let timer;
+    el.addEventListener('touchstart', () => { timer = setTimeout(() => callback(), delay); }, { passive: true });
+    el.addEventListener('touchend',   () => clearTimeout(timer), { passive: true });
+    el.addEventListener('touchmove',  () => clearTimeout(timer), { passive: true });
+    el.addEventListener('contextmenu', e => { e.preventDefault(); callback(e); });
+  }
+
+  // ── 폴더 메뉴 (열기 / 이름 변경 / 즐겨찾기 / 삭제) ──────────────
+  // onOpen: 폴더 열기, onChanged(action): 'rename' | 'star' | 'delete' 후 갱신
+  function folderActionMenu(folder, opts = {}) {
+    if (!folder) return;
+
+    const {
+      renameTitle   = '폴더 이름 변경',
+      deleteConfirm = `'${folder.name}' 폴더를 휴지통으로 이동할까요?`,
+      deletedToast  = '폴더가 삭제되었습니다.',
+      onOpen        = () => {},
+      onChanged     = () => {},
+    } = opts;
+
+    Modal.open(
+      escapeHtml(folder.name),
+      `<div style="display:flex;flex-direction:column;gap:6px">
+         <button class="settings-btn" id="folder-menu-open">📂 열기</button>
+         <button class="settings-btn" id="folder-menu-rename">✏️ 이름 변경</button>
+         <button class="settings-btn" id="folder-menu-star">${folder.is_starred ? '★ 즐겨찾기 해제' : '⭐ 즐겨찾기 추가'}</button>
+         <button class="settings-btn btn-danger-text" id="folder-menu-delete">🗑 삭제</button>
+       </div>`,
+      ''
+    );
+
+    const run = async fn => {
+      try { await fn(); } catch (e) { toast(e.message, 'error'); }
+    };
+
+    document.getElementById('folder-menu-open').onclick = () => {
+      Modal.close();
+      onOpen(folder);
+    };
+
+    document.getElementById('folder-menu-rename').onclick = () => {
+      Modal.close();
+      Modal.prompt(renameTitle, '새 이름 입력', newName => run(async () => {
+        await API.folders.update(folder.id, { name: newName });
+        toast('이름이 변경되었습니다.', 'success');
+        onChanged('rename');
+      }), folder.name);
+    };
+
+    document.getElementById('folder-menu-star').onclick = () => {
+      Modal.close();
+      run(async () => {
+        await API.folders.star(folder.id);
+        onChanged('star');
+      });
+    };
+
+    document.getElementById('folder-menu-delete').onclick = () => {
+      Modal.close();
+      Modal.confirm(deleteConfirm, () => run(async () => {
+        await API.folders.delete(folder.id);
+        toast(deletedToast, 'success');
+        if (FileManager.getCurrentFolderId() === folder.id) FileManager.openFolder(null);
+        onChanged('delete');
+      }), '삭제', true);
+    };
+  }
+
+  // ── 파일 공유 링크 생성 ─────────────────────────────────────────
+  function shareFileDialog(file) {
+    Modal.open(
+      '파일 공유',
+      `<div class="form-group">
+         <label>공유 기간</label>
+         <select id="share-expires" class="form-control" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-subtle);color:var(--text)">
+           <option value="1">1일</option>
+           <option value="3">3일</option>
+           <option value="7" selected>7일</option>
+           <option value="30">30일</option>
+           <option value="0">무기한</option>
+         </select>
+       </div>
+       <div class="form-group">
+         <label>비밀번호 (선택)</label>
+         <input type="password" id="share-password" placeholder="공유 링크 비밀번호" />
+       </div>`,
+      `<button class="btn-secondary btn-full" id="share-cancel-btn">취소</button>
+       <button class="btn-primary btn-full" id="share-ok-btn">링크 생성</button>`
+    );
+
+    document.getElementById('share-cancel-btn').onclick = () => Modal.close();
+    document.getElementById('share-ok-btn').onclick = async () => {
+      const expiresIn = +document.getElementById('share-expires').value;
+      const password  = document.getElementById('share-password').value;
+
+      try {
+        const res = await API.shares.create({ file_id: file.id, expires_in: expiresIn, password: password || undefined });
+        const url = res.data?.url;
+        Modal.close();
+
+        Modal.open('공유 링크 생성 완료',
+          `<p style="font-size:13px;color:var(--text-muted);margin-bottom:12px">아래 링크로 파일을 공유하세요.</p>
+           <div style="background:var(--bg-subtle);padding:12px;border-radius:var(--radius);word-break:break-all;font-size:13px;font-family:monospace;margin-bottom:12px">${escapeHtml(url)}</div>
+           ${res.data?.expires_at ? `<p style="font-size:12px;color:var(--text-muted)">만료: ${formatDateFull(res.data.expires_at)}</p>` : ''}`,
+          `<button class="btn-primary btn-full" id="share-copy-btn">🔗 링크 복사</button>
+           <button class="btn-secondary btn-full" id="share-send-btn">📤 공유하기</button>`
+        );
+        document.getElementById('share-copy-btn').onclick = () => copyToClipboard(url);
+        document.getElementById('share-send-btn').onclick = () => shareViaSystem(url, file.name);
+
+      } catch (e) { toast(e.message, 'error'); }
+    };
+  }
+
+  // ── 업로드 진행 UI ─────────────────────────────────────────────
+  // addItem(label) → { progress(pct), succeed(), fail() }
+  function uploadProgressBox(headerText) {
+    const box = document.createElement('div');
+    box.className = 'upload-progress';
+    box.innerHTML = `<div class="upload-progress-header">${escapeHtml(headerText)}</div>
+      <div class="upload-progress-items"></div>`;
+    document.body.appendChild(box);
+
+    const itemsEl  = box.querySelector('.upload-progress-items');
+    const headerEl = box.querySelector('.upload-progress-header');
+
+    return {
+      setHeader(text) { headerEl.textContent = text; },
+      addItem(label) {
+        const itemEl = document.createElement('div');
+        itemEl.className = 'upload-progress-item';
+        itemEl.innerHTML = `<div class="upload-progress-name">${escapeHtml(label)}</div>
+          <div class="upload-progress-bar-wrap"><div class="upload-progress-bar" style="width:0%"></div></div>`;
+        itemsEl.appendChild(itemEl);
+        const bar = itemEl.querySelector('.upload-progress-bar');
+        return {
+          progress(pct) { bar.style.width = pct + '%'; },
+          succeed()     { bar.style.background = '#22C55E'; },
+          fail()        { bar.style.background = '#EF4444'; },
+        };
+      },
+      close(delay = 2000) { setTimeout(() => box.remove(), delay); },
+    };
+  }
+
   // ── 드래그앤드롭 ────────────────────────────────────────────────
   function setupDragDrop(onFiles) {
     const overlay = document.getElementById('drop-overlay');
@@ -328,7 +502,9 @@ const Utils = (() => {
 
   return {
     toast, Modal, formatBytes, formatDate, formatDateFull,
-    fileIcon, fileTypeColor, escapeHtml, skeletonCards,
+    fileIcon, fileTypeColor, escapeHtml, skeletonCards, skeletonRows, errorHtml,
+    activateView, addLongPress, folderActionMenu, shareFileDialog, uploadProgressBox,
+    FILE_TYPES,
     setupDragDrop, addSwipe, setupInfiniteScroll, debounce,
     copyToClipboard, colorPickerHtml, FOLDER_COLORS,
     shareViaKakao, shareViaSystem, maskRRN, maskPhone, isMaskingEnabled,

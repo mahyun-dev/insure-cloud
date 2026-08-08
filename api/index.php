@@ -75,9 +75,7 @@ function routeSearch(string $method): void {
     $q       = trim($_GET['q'] ?? '');
     $type    = $_GET['type'] ?? null;
     $folder  = isset($_GET['folder_id']) ? (int)$_GET['folder_id'] : null;
-    $page    = max(1, (int)($_GET['page'] ?? 1));
-    $perPage = min(50, max(10, (int)($_GET['per_page'] ?? 20)));
-    $offset  = ($page - 1) * $perPage;
+    $pg      = paginationParams();
 
     if (strlen($q) < 1) Response::error('검색어를 입력해주세요.');
     if (mb_strlen($q) > 100) Response::error('검색어가 너무 깁니다.');
@@ -98,8 +96,8 @@ function routeSearch(string $method): void {
     $countSql  = "SELECT COUNT(*) as cnt FROM files f WHERE $where";
     $total     = (int)Database::fetch($countSql, $params)['cnt'];
 
-    $params[]  = $perPage;
-    $params[]  = $offset;
+    $params[]  = $pg['per_page'];
+    $params[]  = $pg['offset'];
     $files     = Database::fetchAll(
         "SELECT f.id, f.uuid, f.name, f.original_name, f.size, f.mime_type, f.file_type,
                 f.is_starred, f.is_team, f.created_at, f.updated_at, f.thumbnail_path,
@@ -126,11 +124,7 @@ function routeSearch(string $method): void {
     Response::success([
         'files'   => $files,
         'folders' => $folders,
-        'total'   => $total,
-        'page'    => $page,
-        'per_page'=> $perPage,
-        'pages'   => max(1, (int)ceil($total / $perPage)),
-    ]);
+    ] + paginationMeta($total, $pg));
 }
 
 // ─── Trash ────────────────────────────────────────────────────────
@@ -157,9 +151,7 @@ function routeStats(string $method): void {
     $user = Auth::require();
     $uid  = (int)$user['id'];
 
-    $storageInfo = Database::fetch(
-        'SELECT storage_used, storage_quota FROM users WHERE id=?', [$uid]
-    );
+    $storage = Storage::quota($uid);
     $fileCount = Database::fetch(
         'SELECT COUNT(*) as cnt FROM files WHERE user_id=? AND deleted_at IS NULL', [$uid]
     );
@@ -184,10 +176,10 @@ function routeStats(string $method): void {
 
     Response::success([
         'storage' => [
-            'used'    => (int)$storageInfo['storage_used'],
-            'quota'   => (int)$storageInfo['storage_quota'],
-            'percent' => $storageInfo['storage_quota'] > 0
-                ? round(($storageInfo['storage_used'] / $storageInfo['storage_quota']) * 100, 1)
+            'used'    => $storage['used'],
+            'quota'   => $storage['quota'],
+            'percent' => $storage['quota'] > 0
+                ? round(($storage['used'] / $storage['quota']) * 100, 1)
                 : 0,
         ],
         'counts' => [
