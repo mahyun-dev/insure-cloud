@@ -186,7 +186,8 @@ function auth2fa(string $method, ?string $action): void {
         session_start();
         $body   = getJsonBody();
         $code   = $body['code'] ?? '';
-        $secret = $body['secret'] ?? ($_SESSION['pending_totp'] ?? '');
+        // 세션에 보관된 서버 생성 시크릿을 우선 사용 (클라이언트가 임의 시크릿을 심는 것을 방지)
+        $secret = $_SESSION['pending_totp'] ?? ($body['secret'] ?? '');
 
         if (!$secret) Response::error('2FA 설정을 다시 시작해주세요.');
         if (!TOTP::verify($secret, $code)) Response::error('인증 코드가 올바르지 않습니다.');

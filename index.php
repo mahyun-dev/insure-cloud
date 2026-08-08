@@ -28,6 +28,9 @@ if (strpos($uri, '/setup') === 0) {
 $html = __DIR__ . '/index.html';
 if (file_exists($html)) {
     header('Content-Type: text/html; charset=utf-8');
+    header('Referrer-Policy: no-referrer');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
     readfile($html);
 } else {
     http_response_code(500);

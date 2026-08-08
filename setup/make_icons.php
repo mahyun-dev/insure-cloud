@@ -3,7 +3,11 @@
  * PWA 아이콘 생성기
  * 브라우저에서 /setup/make_icons.php 접속 → assets/icons/ 에 PNG 파일 생성
  * GD 라이브러리 필요 (닷홈 기본 지원)
+ *
+ * 설치 이후엔 config/setup.unlock 파일이 있을 동안만 접근 가능 (guard.php 참고).
  */
+require_once __DIR__ . '/guard.php';
+
 $sizes = [72, 96, 128, 144, 152, 192, 384, 512];
 $iconDir = __DIR__ . '/../assets/icons/';
 

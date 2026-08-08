@@ -1,26 +1,51 @@
 <?php
 // ============================================================
 // InsureCloud 환경 설정
-// 아래 값들을 닷홈 제어판 정보에 맞게 수정하세요
+// 비밀정보(DB 접속정보, JWT_SECRET, STORAGE_KEY)는 이 파일에 두지 마세요.
+// config/config.local.php (VCS 제외) 또는 환경변수로 설정합니다.
+//   - 설치 마법사(/setup)가 config.local.php를 자동 생성합니다.
+//   - 수동 설정 예시는 config/config.local.example.php 참고
 // ============================================================
+
+$__localConfig = __DIR__ . '/config.local.php';
+if (is_file($__localConfig)) {
+    require_once $__localConfig;
+}
+unset($__localConfig);
+
+/** 환경변수 → 기본값 순으로 상수를 정의 (config.local.php 값이 항상 우선) */
+function ic_define(string $name, string $envKey, string|int|bool|null $default = null): void {
+    if (defined($name)) return;
+    $env = getenv($envKey);
+    if ($env !== false && $env !== '') {
+        if (is_bool($default)) {
+            define($name, filter_var($env, FILTER_VALIDATE_BOOLEAN));
+        } elseif (is_int($default)) {
+            define($name, (int)$env);
+        } else {
+            define($name, $env);
+        }
+        return;
+    }
+    define($name, $default);
+}
 
 // 앱 기본
 define('APP_NAME', 'InsureCloud');
 define('APP_VERSION', '1.0.0');
-define('APP_URL', 'https://insurecloud.dothome.co.kr'); // 실제 도메인으로 변경
-define('APP_DEBUG', true);  // ← 오류 확인 후 false로 변경
+ic_define('APP_URL', 'IC_APP_URL', 'https://insurecloud.dothome.co.kr');
+ic_define('APP_DEBUG', 'IC_APP_DEBUG', false);
 
-// 데이터베이스 (닷홈 MySQL 정보)
-define('DB_HOST', 'localhost');
-define('DB_NAME', 'insurecloud');     // 닷홈 DB명으로 변경
-define('DB_USER', 'insurecloud');     // 닷홈 DB 사용자명으로 변경
-define('DB_PASS', 'bag65!65'); // 닷홈 DB 비밀번호로 변경
-define('DB_CHARSET', 'utf8mb4');
-define('DB_PORT', 3306);
+// 데이터베이스
+ic_define('DB_HOST', 'IC_DB_HOST', 'localhost');
+ic_define('DB_NAME', 'IC_DB_NAME', '');
+ic_define('DB_USER', 'IC_DB_USER', '');
+ic_define('DB_PASS', 'IC_DB_PASS', '');
+ic_define('DB_CHARSET', 'IC_DB_CHARSET', 'utf8mb4');
+ic_define('DB_PORT', 'IC_DB_PORT', 3306);
 
-// JWT 보안
-// 아래 값을 반드시 긴 랜덤 문자열로 변경하세요 (최소 64자)
-define('JWT_SECRET', 'CHANGE_THIS_TO_A_VERY_LONG_RANDOM_STRING_AT_LEAST_64_CHARS_LONG!!');
+// JWT 보안 (JWT_SECRET은 64자 이상 랜덤 문자열이어야 함)
+ic_define('JWT_SECRET', 'IC_JWT_SECRET', '');
 define('JWT_ACCESS_EXPIRY', 900);    // 15분 (초)
 define('JWT_REFRESH_EXPIRY', 604800); // 7일 (초)
 
@@ -71,8 +96,8 @@ define('TRASH_RETENTION_DAYS', 30);
 define('THUMBNAIL_WIDTH', 300);
 define('THUMBNAIL_HEIGHT', 300);
 
-// 암호화 키 (파일 경로 난독화용)
-define('STORAGE_KEY', 'CHANGE_THIS_TOO_ANOTHER_RANDOM_STRING_32_CHARS');
+// 암호화 키 (파일 경로 난독화용, 32자 이상 랜덤 문자열)
+ic_define('STORAGE_KEY', 'IC_STORAGE_KEY', '');
 
 // CORS 허용 오리진
 define('ALLOWED_ORIGINS', [APP_URL]);
@@ -80,11 +105,46 @@ define('ALLOWED_ORIGINS', [APP_URL]);
 // 타임존
 date_default_timezone_set('Asia/Seoul');
 
-// PHP 에러 설정
+// PHP 에러 설정 (운영 환경에서는 화면 출력 금지)
 if (APP_DEBUG) {
     error_reporting(E_ALL);
     ini_set('display_errors', 1);
 } else {
     error_reporting(0);
     ini_set('display_errors', 0);
+}
+
+/** 설치가 완료되었는지 (DB 접속정보 + 비밀키가 모두 설정되었는지) */
+function ic_is_configured(): bool {
+    return DB_NAME !== '' && DB_USER !== '' && ic_secret_errors() === [];
+}
+
+/** 비밀키 설정 오류 목록 (빈 배열이면 정상) */
+function ic_secret_errors(): array {
+    $errors = [];
+    if (strlen(JWT_SECRET) < 32 || str_contains(JWT_SECRET, 'CHANGE_THIS')) {
+        $errors[] = 'JWT_SECRET';
+    }
+    if (strlen(STORAGE_KEY) < 16 || str_contains(STORAGE_KEY, 'CHANGE_THIS')) {
+        $errors[] = 'STORAGE_KEY';
+    }
+    return $errors;
+}
+
+/**
+ * 비밀키가 비어있거나 예시값이면 요청을 중단한다.
+ * 예측 가능한 JWT_SECRET으로 서비스가 동작하면 누구나 토큰을 위조할 수 있다.
+ */
+function ic_assert_secrets(): void {
+    $errors = ic_secret_errors();
+    if (!$errors) return;
+
+    error_log('InsureCloud: missing or insecure secrets: ' . implode(', ', $errors));
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'success' => false,
+        'message' => '서버 설정이 완료되지 않았습니다. 관리자에게 문의해주세요.',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
 }
