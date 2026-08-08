@@ -1,8 +1,10 @@
 <?php
 /**
  * 웹 설치 마법사 — 브라우저에서 DB 설정 후 테이블 생성
- * 설치 완료 후 이 폴더를 삭제하거나 접근 차단 권장
+ * 설치가 완료된 후엔 guard.php가 이 페이지를 404로 차단한다.
  */
+require_once __DIR__ . '/guard.php';
+
 $step  = (int)($_POST['step'] ?? $_GET['step'] ?? 0);
 $error = '';
 $done  = false;
@@ -17,6 +19,20 @@ if ($step === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $stoKey = bin2hex(random_bytes(16));
 
     if (!$dbName || !$dbUser) { $error = 'DB 이름과 사용자명을 입력해주세요.'; goto render; }
+
+    // 식별자는 SQL에 그대로 삽입되므로 허용 문자를 제한한다.
+    if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $dbName)) {
+        $error = 'DB 이름은 영문, 숫자, 밑줄(_)만 사용할 수 있습니다.'; goto render;
+    }
+    if (!preg_match('/^[A-Za-z0-9_.\-]{1,64}$/', $dbUser)) {
+        $error = 'DB 사용자명 형식이 올바르지 않습니다.'; goto render;
+    }
+    if (!preg_match('/^[A-Za-z0-9_.\-]{1,255}$/', $dbHost)) {
+        $error = 'DB 호스트 형식이 올바르지 않습니다.'; goto render;
+    }
+    if ($appUrl !== '' && !filter_var($appUrl, FILTER_VALIDATE_URL)) {
+        $error = '앱 URL 형식이 올바르지 않습니다.'; goto render;
+    }
 
     // DB 연결 테스트
     try {
@@ -50,21 +66,33 @@ if ($step === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
         goto render;
     }
 
-    // config.php 업데이트
-    $configPath = __DIR__ . '/../config/config.php';
-    $config     = file_get_contents($configPath);
-    $config = preg_replace("/define\('APP_URL',\s*'[^']*'\)/", "define('APP_URL', '{$appUrl}')", $config);
-    $config = preg_replace("/define\('DB_HOST',\s*'[^']*'\)/", "define('DB_HOST', '{$dbHost}')", $config);
-    $config = preg_replace("/define\('DB_NAME',\s*'[^']*'\)/", "define('DB_NAME', '{$dbName}')", $config);
-    $config = preg_replace("/define\('DB_USER',\s*'[^']*'\)/", "define('DB_USER', '{$dbUser}')", $config);
-    $config = preg_replace("/define\('DB_PASS',\s*'[^']*'\)/", "define('DB_PASS', '{$dbPass}')", $config);
-    $config = preg_replace("/define\('JWT_SECRET',\s*'[^']*'\)/", "define('JWT_SECRET', '{$jwtSec}')", $config);
-    $config = preg_replace("/define\('STORAGE_KEY',\s*'[^']*'\)/", "define('STORAGE_KEY', '{$stoKey}')", $config);
+    // 비밀정보는 config.php가 아니라 config.local.php 에 쓴다 (VCS 제외 대상)
+    $localPath = __DIR__ . '/../config/config.local.php';
+    $lines = [
+        '<?php',
+        '// InsureCloud 로컬 설정 — 설치 마법사가 생성함 (' . date('Y-m-d H:i:s') . ')',
+        '// 비밀정보가 담긴 파일입니다. Git에 추가하거나 공개하지 마세요.',
+        '',
+    ];
+    foreach ([
+        'APP_URL'     => $appUrl,
+        'DB_HOST'     => $dbHost,
+        'DB_NAME'     => $dbName,
+        'DB_USER'     => $dbUser,
+        'DB_PASS'     => $dbPass,
+        'JWT_SECRET'  => $jwtSec,
+        'STORAGE_KEY' => $stoKey,
+    ] as $name => $value) {
+        $lines[] = sprintf('define(%s, %s);', var_export($name, true), var_export($value, true));
+    }
+    $lines[] = "define('APP_DEBUG', false);";
+    $lines[] = '';
 
-    if (!file_put_contents($configPath, $config)) {
-        $error = 'config.php 쓰기 실패. FTP로 직접 수정해주세요.';
+    if (!file_put_contents($localPath, implode("\n", $lines))) {
+        $error = 'config/config.local.php 쓰기 실패. FTP로 직접 생성해주세요 (config.local.example.php 참고).';
         goto render;
     }
+    @chmod($localPath, 0600);
 
     // 업로드 디렉토리 생성
     $uploadDir = __DIR__ . '/../uploads/';
@@ -78,6 +106,12 @@ if ($step === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $adminName  = trim($_POST['admin_name'] ?? '관리자');
 
     if ($adminEmail && $adminPass) {
+        if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+            $error = '관리자 이메일 형식이 올바르지 않습니다.'; goto render;
+        }
+        if (strlen($adminPass) < 8) {
+            $error = '관리자 비밀번호는 8자 이상이어야 합니다.'; goto render;
+        }
         $hash = password_hash($adminPass, PASSWORD_BCRYPT, ['cost' => 12]);
         try {
             $pdo->prepare("INSERT INTO users (email, password_hash, name, role, `rank`) VALUES (?,?,?,?,?)")

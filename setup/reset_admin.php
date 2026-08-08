@@ -1,10 +1,12 @@
 <?php
 /**
  * 긴급 관리자 계정 재설정 도구
- * 사용 후 반드시 삭제하세요: /setup/reset_admin.php
+ *
+ * 이 도구는 인증 없이 관리자 비밀번호를 바꿀 수 있기 때문에,
+ * 설치 이후엔 config/setup.unlock 파일이 있을 동안만 동작한다 (guard.php 참고).
  */
 
-require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/guard.php';
 
 $done = false;
 $error = '';
@@ -81,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <div class="card">
     <h1>관리자 계정 재설정</h1>
     <p>로그인 401 문제 복구용 도구입니다.</p>
-    <div class="warn">사용 후 반드시 setup/reset_admin.php 파일을 삭제하세요.</div>
+    <div class="warn">사용 후 반드시 config/setup.unlock 파일을 삭제하여 이 도구를 다시 잠가주세요.</div>
 
     <?php if ($error): ?><div class="err"><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
     <?php if ($done): ?>

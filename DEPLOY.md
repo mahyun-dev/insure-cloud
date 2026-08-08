@@ -22,8 +22,10 @@
    ├── sw.js
    ├── share.php
    ├── config/
-   │   ├── .htaccess      ← deny from all (보안 필수)
-   │   └── config.php
+   │   ├── .htaccess              ← deny from all (저장소에 포함됨)
+   │   ├── config.php             ← 버전 관리 대상 (비밀정보 없음)
+   │   ├── config.local.example.php
+   │   └── config.local.php       ← DB 접속정보/보안키 (설치 마법사가 생성, 저장소 추적 제외)
    ├── api/
    ├── src/
    ├── database/
@@ -42,7 +44,7 @@ FTP 클라이언트에서 권한(chmod) 설정:
 | 폴더/파일 | 권한 | 이유 |
 |---|---|---|
 | `uploads/` | 750 또는 755 | PHP 파일 쓰기 필요 |
-| `config/config.php` | 600 | 설치 후 읽기 전용 |
+| `config/config.local.php` | 600 | 비밀정보 포함 |
 | 그 외 PHP 파일 | 644 | 기본값 |
 | 디렉토리 | 755 | 기본값 |
 
@@ -57,13 +59,14 @@ FTP 클라이언트에서 권한(chmod) 설정:
 https://yourdomain.dothome.co.kr/setup/
 ```
 - DB 정보 입력 → 설치 클릭
-- 자동으로 `config.php` 업데이트 및 테이블 생성
+- 자동으로 `config/config.local.php` 생성(DB 접속정보 + 랜덤 보안키) 및 테이블 생성
 
 > **수동 설치 시**: `database/schema.sql`을 phpMyAdmin에서 실행
 
-## 5. config.php 수동 수정 (설치 마법사 사용 안 할 때)
+## 5. 수동 설정 (설치 마법사 사용 안 할 때)
 
-`config/config.php` 파일을 FTP로 열어 아래 값 수정:
+비밀정보는 `config/config.php` 가 아니라 **`config/config.local.php`** 에 넣습니다.
+`config/config.local.example.php` 를 복사해 아래 값을 입력하세요:
 
 ```php
 define('DB_HOST', 'localhost');
@@ -71,14 +74,23 @@ define('DB_NAME', '닷홈_DB명');
 define('DB_USER', '닷홈_DB사용자');
 define('DB_PASS', '비밀번호');
 define('APP_URL', 'https://yourdomain.dothome.co.kr');
+define('APP_DEBUG', false);
 
 // 반드시 변경! 64자 이상 랜덤 문자열
 define('JWT_SECRET', 'YOUR_RANDOM_SECRET_HERE');
 define('STORAGE_KEY', 'YOUR_RANDOM_KEY_HERE');
 ```
 
-JWT_SECRET 생성 방법 (phpMyAdmin SQL 탭):
+환경변수(`IC_DB_PASS`, `IC_JWT_SECRET`, `IC_STORAGE_KEY`, `IC_APP_URL`, `IC_APP_DEBUG`)로 설정해도 됩니다.
+`JWT_SECRET` / `STORAGE_KEY` 가 미설정이면 API 가 500을 반환하고 동작하지 않습니다.
+(예상 가능한 키로 토큰이 위조되는 것을 막기 위함)
+
+보안키 생성 방법:
+```bash
+php -r "echo bin2hex(random_bytes(32));"
+```
 ```sql
+-- phpMyAdmin SQL 탭
 SELECT HEX(RANDOM_BYTES(32));
 ```
 
@@ -89,17 +101,24 @@ https://yourdomain.dothome.co.kr/setup/make_icons.php
 ```
 페이지 접속 후 "아이콘 생성하기" 클릭 → `assets/icons/` 에 PNG 파일 생성
 
+> 설치가 이미 완료된 상태라면 `setup/` 은 404로 차단됩니다. 아래 7번 잠금 해제 방법을 보세요.
+
 ## 7. setup 폴더 보안 처리
 
-설치 완료 후 **반드시** 아래 중 하나 수행:
+`setup/` 의 도구(설치 마법사, 관리자 재설정, 아이콘 생성기)는 인증 없이 설정 파일을 덮어쓰거나
+관리자 계정을 만들 수 있습니다. 그래서 **설치가 끝나면 `setup/guard.php` 가 자동으로 404로 차단**합니다.
+
+설치 이후에 다시 사용해야 한다면 FTP/파일관리자로 잠금 해제 파일을 만들어야 합니다.
 
 ```bash
-# 방법 1: 폴더 삭제 (FTP)
-setup/ 폴더 전체 삭제
+# 잠금 해제: 빈 파일 생성
+config/setup.unlock
 
-# 방법 2: .htaccess로 접근 차단 (setup/.htaccess 생성)
-deny from all
+# 사용이 끝나면 반드시 삭제
+rm config/setup.unlock
 ```
+
+가장 안전한 방법은 여전히 `setup/` 폴더를 서버에서 완전히 삭제하는 것입니다.
 
 ## 8. HTTPS 설정 (닷홈 무료 SSL)
 
@@ -123,8 +142,10 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 - [ ] DB 생성 및 설치 마법사 실행
 - [ ] `JWT_SECRET` 변경 (64자 이상 랜덤)
 - [ ] `STORAGE_KEY` 변경
+- [ ] `APP_DEBUG` 가 false 인지 확인
+- [ ] `config/config.local.php` 권한 600 확인
 - [ ] `uploads/` 폴더 쓰기 권한 (755)
-- [ ] `setup/` 폴더 삭제 또는 접근 차단
+- [ ] `setup/` 폴더 삭제 (또는 `config/setup.unlock` 이 없는지 확인)
 - [ ] HTTPS 설정
 - [ ] PWA 아이콘 생성
 - [ ] 모바일에서 파일 업로드/다운로드 테스트
@@ -138,7 +159,7 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 - PHP 오류 로그 확인: 닷홈 제어판 → 로그
 
 ### 로그인 후 바로 튕김
-- `config.php`의 `APP_URL` 확인 (트레일링 슬래시 없이)
+- `config/config.local.php`의 `APP_URL` 확인 (트레일링 슬래시 없이)
 - DB 연결 확인
 
 ### API 404 오류

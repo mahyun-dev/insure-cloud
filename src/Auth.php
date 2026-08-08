@@ -237,8 +237,9 @@ class Auth {
 
         if (preg_match('/^Bearer\s+(.+)$/i', $header, $m)) return $m[1];
 
-        // 새 탭/iframe 요청에서는 Authorization 헤더가 빠질 수 있어 GET에서만 토큰 쿼리도 허용
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+        // 새 탭/iframe(<img>, <iframe>)에서는 Authorization 헤더를 넣을 수 없으므로
+        // 파일 다운로드/미리보기 GET 요청에 한해서만 쿼리 토큰을 허용한다.
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && self::allowsQueryToken()) {
             $queryToken = $_GET['access_token'] ?? '';
             if (is_string($queryToken) && $queryToken !== '') {
                 return $queryToken;
@@ -246,5 +247,10 @@ class Auth {
         }
 
         return null;
+    }
+
+    private static function allowsQueryToken(): bool {
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
+        return (bool)preg_match('#/api/files/\d+/(download|preview)/?$#', $path);
     }
 }

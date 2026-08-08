@@ -10,6 +10,11 @@ spl_autoload_register(function (string $class) {
     if (file_exists($file)) require_once $file;
 });
 
+// 공유 링크는 URL에 토큰/비밀번호가 포함될 수 있으므로 Referer 유출을 막는다
+header('Referrer-Policy: no-referrer');
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: SAMEORIGIN');
+
 $token = $_GET['token'] ?? preg_replace('#.*/share/([^?/]+).*#', '$1', $_SERVER['REQUEST_URI']);
 $token = preg_replace('/[^a-f0-9]/', '', $token);
 

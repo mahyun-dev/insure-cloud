@@ -4,12 +4,24 @@
  * 모든 api/ 파일에서 require_once
  */
 
-// CORS (API 응답용)
-header('Access-Control-Allow-Origin: ' . (APP_URL));
+// 비밀키(JWT_SECRET/STORAGE_KEY)가 설정되지 않았다면 요청을 처리하지 않는다
+ic_assert_secrets();
+
+// CORS (허용 목록에 있는 Origin만 반영)
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+if ($origin !== '' && in_array($origin, ALLOWED_ORIGINS, true)) {
+    header('Access-Control-Allow-Origin: ' . $origin);
+    header('Vary: Origin');
+    header('Access-Control-Allow-Credentials: true');
+}
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CSRF-Token');
-header('Access-Control-Allow-Credentials: true');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CSRF-Token, X-Share-Password');
 header('Access-Control-Max-Age: 86400');
+
+// 보안 헤더 (토큰이 담긴 URL이 Referer로 유출되는 것을 막고 스니핑/프레이밍 방지)
+header('Referrer-Policy: no-referrer');
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: SAMEORIGIN');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);

@@ -1,0 +1,15 @@
+# 로컬 설정 (DB 접속정보 / 비밀키) — 절대 커밋 금지
+config/config.local.php
+config/setup.unlock
+
+# 업로드된 사용자 파일 (.htaccess 보호 규칙은 커밋)
+uploads/*
+!uploads/.htaccess
+
+# 생성된 PWA 아이콘
+assets/icons/
+
+# OS / 에디터
+.DS_Store
+Thumbs.db
+*.swp
